@@ -25,7 +25,8 @@ Create a reviewed, rebased sync PR in `CyberBrown/gstack`. Never push or open a 
 issue, or comment in `garrytan/gstack`. Never merge the sync PR as part of this skill.
 
 Require an exact target tag such as `v1.35.0.0`; if the user did not provide one, ask.
-A moving branch is never an upgrade source.
+A moving branch is never an upgrade source. Set `DRY_RUN=1` when the user requests a
+dry run; otherwise set `DRY_RUN=0`.
 
 ## 1. Preflight and remotes
 
@@ -35,7 +36,9 @@ DEFAULT_BRANCH=$(gh repo view CyberBrown/gstack --json defaultBranchRef --jq .de
 ORIGIN_URL=$(git remote get-url origin)
 UPSTREAM_URL=$(git remote get-url upstream)
 printf 'default=%s\norigin=%s\nupstream=%s\n' "$DEFAULT_BRANCH" "$ORIGIN_URL" "$UPSTREAM_URL"
-git remote set-url --push upstream DISABLED
+if [ "$DRY_RUN" -eq 0 ]; then
+  git remote set-url --push upstream DISABLED
+fi
 ```
 
 Confirm `origin` is `CyberBrown/gstack` and `upstream` is `garrytan/gstack`; stop if
