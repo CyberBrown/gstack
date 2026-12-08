@@ -47,7 +47,7 @@ describe('setup Codex model activation', () => {
 
   test('regenerates Codex after both fresh and stale build paths', () => {
     const generationStart = setup.indexOf('# 1b. Generate .agents/ Codex skill docs');
-    const generationEnd = setup.indexOf('# 1c. Generate .factory/', generationStart);
+    const generationEnd = setup.indexOf('# 1f. Generate .copilot/', generationStart);
     const block = setup.slice(generationStart, generationEnd);
     expect(block).toContain('if [ "$NEEDS_AGENTS_GEN" -eq 1 ]; then');
     expect(block).not.toContain('NEEDS_BUILD" -eq 0');
@@ -63,25 +63,25 @@ describe('setup Codex model activation', () => {
     expect(setup).toContain('model profile: $CODEX_GENERATION_MODEL');
   });
 
-  test('Kiro uses its own host render without rewriting the Codex profile', () => {
-    const kiroStart = setup.indexOf('# 6. Install for Kiro CLI');
-    const kiroEnd = setup.indexOf('# 6b.', kiroStart);
-    expect(kiroStart).toBeGreaterThan(-1);
-    const block = setup.slice(kiroStart, kiroEnd);
-    expect(block).toContain('gen:skill-docs --host kiro');
-    expect(block).toContain('KIRO_DIR="$SOURCE_GSTACK_DIR/.kiro/skills"');
+  test('Muse uses its own host render without rewriting the Codex profile', () => {
+    const museStart = setup.indexOf('# 1i. Generate .muse/');
+    const museEnd = setup.indexOf('# 2. Ensure Playwright', museStart);
+    expect(museStart).toBeGreaterThan(-1);
+    const block = setup.slice(museStart, museEnd);
+    expect(block).toContain('gen:skill-docs --host muse');
+    expect(block).toContain('Generating .muse/ skill docs');
     expect(block).not.toContain('gen:skill-docs --host codex');
     expect(block).not.toContain('CODEX_GENERATION_MODEL');
   });
 
-  test('Kiro installs its native root, upgrade skill, and bin/lib runtime assets', () => {
-    const kiroStart = setup.indexOf('# 6. Install for Kiro CLI');
-    const kiroEnd = setup.indexOf('# 6b.', kiroStart);
-    const block = setup.slice(kiroStart, kiroEnd);
-    expect(block).toContain('_copy_skill_md "$KIRO_DIR/gstack-upgrade/SKILL.md"');
-    expect(block).toContain('_copy_skill_md "$KIRO_DIR/gstack/SKILL.md"');
-    expect(block).toContain('_link_or_copy "$SOURCE_GSTACK_DIR/bin" "$KIRO_GSTACK/bin"');
-    expect(block).toContain('_link_or_copy "$SOURCE_GSTACK_DIR/lib" "$KIRO_GSTACK/lib"');
+  test('Muse installs its root, upgrade skill, and bin/lib runtime assets', () => {
+    const museStart = setup.indexOf('create_muse_runtime_root()');
+    const museEnd = setup.indexOf('link_muse_skill_dirs()', museStart);
+    const block = setup.slice(museStart, museEnd);
+    expect(block).toContain('_copy_skill_md "$muse_dir/gstack-upgrade/SKILL.md"');
+    expect(block).toContain('_copy_skill_md "$muse_dir/gstack/SKILL.md"');
+    expect(block).toContain('for asset in bin lib browse/dist browse/bin');
+    expect(block).toContain('_link_or_copy "$gstack_dir/$asset" "$muse_gstack/$asset"');
     expect(block).not.toContain('$AGENTS_DIR');
   });
 

@@ -136,8 +136,8 @@ describe('SETUP_COMMAND resolver', () => {
   test('claude keeps bare ./setup; every other host reinstalls itself', () => {
     expect(generateSetupCommand({ ...ctx('claude'), host: 'claude' })).toBe('./setup');
     expect(generateSetupCommand({ ...ctx('gpt'), host: 'codex' })).toBe('./setup --host codex');
-    expect(generateSetupCommand({ ...ctx('claude'), host: 'kiro' })).toBe('./setup --host kiro');
-    expect(generateSetupCommand({ ...ctx('claude'), host: 'factory' })).toBe('./setup --host factory');
+    expect(generateSetupCommand({ ...ctx('claude'), host: 'agy' })).toBe('./setup --host agy');
+    expect(generateSetupCommand({ ...ctx('claude'), host: 'muse' })).toBe('./setup --host muse');
   });
 });
 });
