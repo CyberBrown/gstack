@@ -32,6 +32,12 @@ if [ "$AUTO" != "true" ]; then
   exit 0
 fi
 
+# ── Guard: upgrades require a human-reviewed release tag ──
+REVIEWED_TAG=$("$GSTACK_DIR/bin/gstack-config" get reviewed_tag 2>/dev/null || true)
+if ! printf '%s\n' "$REVIEWED_TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
+  exit 0
+fi
+
 # ── Throttle: skip if checked recently ──
 if [ -f "$THROTTLE_FILE" ]; then
   LAST=$(cat "$THROTTLE_FILE" 2>/dev/null || echo 0)
@@ -74,17 +80,30 @@ fi
   # Clean up lock on exit
   trap 'rm -rf "$LOCK_DIR" 2>/dev/null' EXIT
 
-  # ── Pull latest ──
+  # ── Fetch only the reviewed tag; never follow a moving branch ──
   OLD_HEAD=$(git -C "$GSTACK_DIR" rev-parse HEAD 2>/dev/null)
-  git -C "$GSTACK_DIR" pull --ff-only -q 2>/dev/null
-  PULL_EXIT=$?
-  NEW_HEAD=$(git -C "$GSTACK_DIR" rev-parse HEAD 2>/dev/null)
+  git -C "$GSTACK_DIR" fetch --no-tags -q origin "refs/tags/$REVIEWED_TAG" 2>/dev/null
+  FETCH_EXIT=$?
+  NEW_HEAD=$(git -C "$GSTACK_DIR" rev-parse FETCH_HEAD 2>/dev/null)
 
   # Record check time regardless of outcome
   date +%s > "$THROTTLE_FILE" 2>/dev/null
 
-  if [ "$PULL_EXIT" -ne 0 ]; then
-    log_entry "PULL_FAILED exit=$PULL_EXIT"
+  if [ "$FETCH_EXIT" -ne 0 ] || ! printf '%s\n' "$NEW_HEAD" | grep -qE '^[0-9a-f]{40}$'; then
+    log_entry "FETCH_FAILED exit=$FETCH_EXIT tag=$REVIEWED_TAG"
+    exit 0
+  fi
+
+  TAG_VERSION=$(git -C "$GSTACK_DIR" show "$NEW_HEAD:VERSION" 2>/dev/null | tr -d '[:space:]')
+  if [ "$TAG_VERSION" != "${REVIEWED_TAG#v}" ]; then
+    log_entry "VERSION_MISMATCH tag=$REVIEWED_TAG"
+    exit 0
+  fi
+
+  git -C "$GSTACK_DIR" merge --ff-only -q "$NEW_HEAD" 2>/dev/null
+  MERGE_EXIT=$?
+  if [ "$MERGE_EXIT" -ne 0 ]; then
+    log_entry "MERGE_FAILED exit=$MERGE_EXIT tag=$REVIEWED_TAG; run /gstack-fork-sync"
     exit 0
   fi
 

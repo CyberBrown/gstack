@@ -784,8 +784,9 @@ Repeat for each skill: `gstack-openclaw-ceo-review`, `gstack-openclaw-investigat
 The active skill lives at `~/.claude/skills/gstack/`. After making changes:
 
 1. Push your branch
-2. Fetch and reset in the skill directory: `cd ~/.claude/skills/gstack && git fetch origin && git reset --hard origin/main`
-3. Rebuild: `cd ~/.claude/skills/gstack && bun run build`
+2. Review and merge a sync PR with `/gstack-fork-sync`, then configure its tag as `reviewed_tag`.
+3. Install that exact tag with `/gstack-upgrade`; never reset the active skill to a moving branch.
+4. Rebuild if needed: `cd ~/.claude/skills/gstack && bun run build`
 
 Or copy the binaries directly:
 - `cp browse/dist/browse ~/.claude/skills/gstack/browse/dist/browse`

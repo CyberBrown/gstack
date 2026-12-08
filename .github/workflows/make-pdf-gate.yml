@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   gate:
+    if: github.repository == 'garrytan/gstack'
     strategy:
       fail-fast: false
       matrix:
@@ -34,9 +35,9 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: latest
 
@@ -52,7 +53,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y poppler-utils
 
       - name: Install Playwright Chromium
-        run: bunx playwright install chromium
+        run: bunx --no-install playwright install chromium
 
       - name: Build binaries
         run: bun run build

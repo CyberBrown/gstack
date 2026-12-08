@@ -1314,9 +1314,12 @@ lands at `~/.gstack/browser-skills/<name>/` after the test passes.
 
 The active skill lives at `~/.claude/skills/gstack/`. After making changes:
 
+Run `/gstack-fork-sync` to review and merge a sync PR, configure its tag as
+`reviewed_tag`, then install that exact tag with `/gstack-upgrade`. Do not reset the
+active skill to a moving branch. Rebuild if needed:
+
 ```bash
 cd ~/.claude/skills/gstack
-git fetch origin && git reset --hard origin/main
 bun run build
 ```
 
