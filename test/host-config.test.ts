@@ -17,14 +17,10 @@ import {
   getExternalHosts,
   claude,
   codex,
-  factory,
-  kiro,
-  opencode,
-  slate,
-  cursor,
   openclaw,
   agy,
   gemini,
+  muse,
 } from '../hosts/index';
 import { CODEX_SUBAGENT_DISPATCH } from '../hosts/codex';
 import { HOST_PATHS } from '../scripts/resolvers/types';
@@ -39,8 +35,8 @@ const RESOLVER_NAMES = new Set(Object.keys(RESOLVERS));
 // ─── hosts/index.ts ─────────────────────────────────────────
 
 describe('hosts/index.ts', () => {
-  test('ALL_HOST_CONFIGS has 13 hosts', () => {
-    expect(ALL_HOST_CONFIGS.length).toBe(13);
+  test('ALL_HOST_CONFIGS has nine hosts', () => {
+    expect(ALL_HOST_CONFIGS.length).toBe(9);
   });
 
   test('ALL_HOST_NAMES matches config names', () => {
@@ -56,14 +52,10 @@ describe('hosts/index.ts', () => {
   test('individual config re-exports match registry', () => {
     expect(claude.name).toBe('claude');
     expect(codex.name).toBe('codex');
-    expect(factory.name).toBe('factory');
-    expect(kiro.name).toBe('kiro');
-    expect(opencode.name).toBe('opencode');
-    expect(slate.name).toBe('slate');
-    expect(cursor.name).toBe('cursor');
     expect(openclaw.name).toBe('openclaw');
     expect(agy.name).toBe('agy');
     expect(gemini.name).toBe('gemini');
+    expect(muse.name).toBe('muse');
   });
 
   test('getHostConfig returns correct config', () => {
@@ -84,7 +76,6 @@ describe('hosts/index.ts', () => {
 
   test('resolveHostArg resolves aliases', () => {
     expect(resolveHostArg('agents')).toBe('codex');
-    expect(resolveHostArg('droid')).toBe('factory');
     expect(resolveHostArg('antigravity')).toBe('agy');
     expect(resolveHostArg('gemini-cli')).toBe('gemini');
   });
@@ -401,8 +392,8 @@ describe('host-config-export.ts CLI', () => {
     expect(lines).toContain('review/checklist.md');
   });
 
-  test('opencode symlinks returns nested runtime assets', () => {
-    const { stdout, exitCode } = run('symlinks', 'opencode');
+  test('muse symlinks returns nested runtime assets', () => {
+    const { stdout, exitCode } = run('symlinks', 'muse');
     expect(exitCode).toBe(0);
     const lines = stdout.split('\n');
     expect(lines).toContain('bin');
@@ -411,8 +402,8 @@ describe('host-config-export.ts CLI', () => {
     expect(lines).toContain('review/design-checklist.md');
     expect(lines).toContain('review/greptile-triage.md');
     expect(lines).toContain('review/specialists');
-    expect(lines).toContain('qa/templates');
-    expect(lines).toContain('qa/references');
+    expect(lines).toContain('design/assets');
+    expect(lines).toContain('docs/askuserquestion-split.md');
     expect(lines).toContain('plan-devex-review/dx-hall-of-fame.md');
   });
 
@@ -441,8 +432,8 @@ describe('host-config-export.ts CLI', () => {
 describe('golden-file regression', () => {
   const GOLDEN_DIR = path.join(ROOT, 'test', 'fixtures', 'golden');
 
-  // #2532 successor: the codex/factory goldens used to read gitignored
-  // .agents/ and .factory/ artifacts "produced by gen-skill-docs.test.ts" —
+  // #2532 successor: the codex/agy goldens used to read gitignored
+  // host artifacts "produced by gen-skill-docs.test.ts" —
   // an inter-test ordering dependency that failed with ENOENT on a clean
   // clone or when this file ran in isolation. Severed: this describe
   // UNCONDITIONALLY renders both hosts into its own --out-dir in beforeAll
@@ -454,7 +445,7 @@ describe('golden-file regression', () => {
   const GOLDEN_OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-golden-out-'));
 
   beforeAll(() => {
-    for (const host of ['codex', 'factory', 'agy']) {
+    for (const host of ['codex', 'agy']) {
       const result = Bun.spawnSync(
         ['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', host, '--out-dir', GOLDEN_OUT],
         { cwd: ROOT, timeout: 120_000 },
@@ -557,12 +548,6 @@ describe('golden-file regression', () => {
     }
   });
 
-  test('Factory ship skill matches golden baseline', () => {
-    const golden = fs.readFileSync(path.join(GOLDEN_DIR, 'factory-ship-SKILL.md'), 'utf-8');
-    const current = fs.readFileSync(path.join(GOLDEN_OUT, '.factory', 'skills', 'gstack-ship', 'SKILL.md'), 'utf-8');
-    expect(current).toBe(golden);
-  });
-
   test('Antigravity ship skill matches golden baseline', () => {
     const golden = fs.readFileSync(path.join(GOLDEN_DIR, 'agy-ship-SKILL.md'), 'utf-8');
     const current = fs.readFileSync(path.join(GOLDEN_OUT, '.agy', 'skills', 'gstack-ship', 'SKILL.md'), 'utf-8');
@@ -615,17 +600,10 @@ describe('host config correctness', () => {
     expect(codex.pathRewrites).toContainEqual({ from: 'CLAUDE.md', to: 'AGENTS.md' });
   });
 
-  test('factory has tool rewrites', () => {
-    expect(factory.toolRewrites).toBeDefined();
-    expect(Object.keys(factory.toolRewrites!).length).toBeGreaterThan(0);
-    expect(factory.toolRewrites!['use the Bash tool']).toBe('run this command');
-  });
-
-  test('factory has conditional disable-model-invocation field', () => {
-    expect(factory.frontmatter.conditionalFields).toBeDefined();
-    expect(factory.frontmatter.conditionalFields!.length).toBe(1);
-    expect(factory.frontmatter.conditionalFields![0].if).toEqual({ sensitive: true });
-    expect(factory.frontmatter.conditionalFields![0].add).toEqual({ 'disable-model-invocation': true });
+  test('muse has tool rewrites', () => {
+    expect(muse.toolRewrites).toBeDefined();
+    expect(Object.keys(muse.toolRewrites!).length).toBeGreaterThan(0);
+    expect(muse.toolRewrites!['use the Bash tool']).toBe('run this command');
   });
 
   test('codex restores outside-review resolvers while retaining the Review Army restriction', () => {
@@ -663,10 +641,8 @@ describe('host config correctness', () => {
   });
 
   test('every host has coAuthorTrailer or undefined', () => {
-    // Claude, Codex, Factory, OpenClaw have explicit trailers
     expect(claude.coAuthorTrailer).toContain('Claude');
     expect(codex.coAuthorTrailer).toContain('Codex');
-    expect(factory.coAuthorTrailer).toContain('Factory');
     expect(openclaw.coAuthorTrailer).toContain('OpenClaw');
   });
 
@@ -781,15 +757,15 @@ describe('host contract: one tier vocabulary everywhere', () => {
 describe('hookless hosts render an honest "not enforced" safety line', () => {
   const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-advisory-'));
   beforeAll(() => {
-    const r = Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', 'opencode', '--out-dir', OUT], { cwd: ROOT, timeout: 120_000 });
+    const r = Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', 'muse', '--out-dir', OUT], { cwd: ROOT, timeout: 120_000 });
     if (r.exitCode !== 0) throw new Error(r.stderr.toString());
   });
   afterAll(() => fs.rmSync(OUT, { recursive: true, force: true }));
 
   for (const skill of ['careful', 'freeze', 'guard']) {
     test(`${skill}: advisory, not blocked`, () => {
-      const md = fs.readFileSync(path.join(OUT, '.opencode', 'skills', `gstack-${skill}`, 'SKILL.md'), 'utf8');
-      expect(md).toContain('not enforced on OpenCode');
+      const md = fs.readFileSync(path.join(OUT, '.muse', 'skills', `gstack-${skill}`, 'SKILL.md'), 'utf8');
+      expect(md).toContain('not enforced on Muse Code');
       expect(md).toContain('advisory, not blocked');
       expect(md.split('\n').slice(0, 12).join('\n')).not.toContain('hooks:');
       const claude = fs.readFileSync(path.join(ROOT, skill, 'SKILL.md'), 'utf8');
@@ -830,56 +806,30 @@ describe('Copilot host render (#393)', () => {
   });
 });
 
-describe('Manual-only skills on Claude Code and Cursor', () => {
-  const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-cursor-'));
-  beforeAll(() => {
-    const r = Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', 'cursor', '--out-dir', OUT], { cwd: ROOT, timeout: 120_000 });
-    if (r.exitCode !== 0) throw new Error(r.stderr.toString());
-  });
-  afterAll(() => fs.rmSync(OUT, { recursive: true, force: true }));
-  const frontmatter = (file: string) => {
-    const md = fs.readFileSync(file, 'utf8');
+describe('Manual-only skills on Claude Code', () => {
+  const frontmatter = (skill: string) => {
+    const md = fs.readFileSync(path.join(ROOT, skill, 'SKILL.md'), 'utf8');
     return md.slice(0, md.indexOf('\n---', 4));
   };
-  const rendered: Record<string, (skill: string) => string> = {
-    claude: (skill) => frontmatter(path.join(ROOT, skill, 'SKILL.md')),
-    cursor: (skill) => frontmatter(path.join(OUT, '.cursor', 'skills', `gstack-${skill}`, 'SKILL.md')),
-  };
-  const shipKeys: Record<string, string[]> = {
-    claude: ['name', 'preamble-tier', 'version', 'description', 'allowed-tools', 'triggers'],
-    cursor: ['name', 'description'],
-  };
-
   const manualOnly = fs.readdirSync(ROOT).filter(dir => /^manual_only: true$/m.test(fs.existsSync(path.join(ROOT, dir, 'SKILL.md.tmpl')) ? fs.readFileSync(path.join(ROOT, dir, 'SKILL.md.tmpl'), 'utf8') : ''));
 
   test('manual_only marks exactly /land-and-deploy and /modernize, and no router line invokes them', () => {
     expect(manualOnly.sort()).toEqual(['land-and-deploy', 'modernize']);
     const routers = fs.readFileSync(path.join(ROOT, 'SKILL.md'), 'utf8') + fs.readFileSync(path.join(ROOT, 'bin', 'gstack-skill-start'), 'utf8');
-    for (const skill of manualOnly) {
-      expect(routers).not.toMatch(new RegExp(`invoke \`?/${skill}\\b`));
-    }
+    for (const skill of manualOnly) expect(routers).not.toMatch(new RegExp(`invoke \`?/${skill}\\b`));
   });
 
-  for (const [host, read] of Object.entries(rendered)) {
-    test(`${host}: /land-and-deploy and /modernize run only when the user types their name`, () => {
-      for (const skill of manualOnly) {
-        expect(read(skill)).toMatch(/^disable-model-invocation: true$/m);
-        expect(read(skill)).not.toContain('manual_only');
-      }
-    });
-
-    test(`${host}: /ship and the safety skills stay model-invocable`, () => {
-      expect([...read('ship').matchAll(/^([\w-]+):/gm)].map(m => m[1])).toEqual(shipKeys[host]);
-      for (const skill of ['careful', 'freeze', 'guard', 'unfreeze']) {
-        expect(read(skill)).not.toContain('disable-model-invocation');
-      }
-    });
-  }
-
-  test('claude and cursor map manual_only, never sensitive, to disable-model-invocation', () => {
-    for (const host of [claude, cursor]) {
-      expect(host.frontmatter.conditionalFields).toEqual([{ if: { manual_only: true }, add: { 'disable-model-invocation': true } }]);
+  test('manual-only skills are not model-invocable, while /ship and safety skills stay invocable', () => {
+    for (const skill of manualOnly) {
+      expect(frontmatter(skill)).toMatch(/^disable-model-invocation: true$/m);
+      expect(frontmatter(skill)).not.toContain('manual_only');
     }
+    expect([...frontmatter('ship').matchAll(/^([\w-]+):/gm)].map(m => m[1])).toEqual(['name', 'preamble-tier', 'version', 'description', 'allowed-tools', 'triggers']);
+    for (const skill of ['careful', 'freeze', 'guard', 'unfreeze']) expect(frontmatter(skill)).not.toContain('disable-model-invocation');
+  });
+
+  test('claude maps manual_only, never sensitive, to disable-model-invocation', () => {
+    expect(claude.frontmatter.conditionalFields).toEqual([{ if: { manual_only: true }, add: { 'disable-model-invocation': true } }]);
   });
 });
 
@@ -978,7 +928,7 @@ describe('Gemini CLI host render', () => {
 describe('host renders name the host\'s own tools and identities (#2626, #2015, #2825, #2338)', () => {
   const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-host-tools-'));
   beforeAll(() => {
-    for (const host of ['opencode', 'hermes', 'codex']) {
+    for (const host of ['hermes', 'codex']) {
       const r = Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', host, '--out-dir', OUT], { cwd: ROOT, timeout: 120_000 });
       if (r.exitCode !== 0) throw new Error(r.stderr.toString());
     }
@@ -986,7 +936,7 @@ describe('host renders name the host\'s own tools and identities (#2626, #2015, 
   afterAll(() => fs.rmSync(OUT, { recursive: true, force: true }));
   const read = (subdir: string, skill: string) => fs.readFileSync(path.join(OUT, subdir, 'skills', skill, 'SKILL.md'), 'utf8');
 
-  test.each([['.opencode', '`question` tool'], ['.hermes', '`clarify` tool']])('%s preamble maps AskUserQuestion to %s', (subdir, tool) => {
+  test.each([['.hermes', '`clarify` tool']])('%s preamble maps AskUserQuestion to %s', (subdir, tool) => {
     const md = read(subdir, 'gstack-review');
     const glossary = md.indexOf(tool);
     expect(glossary).toBeGreaterThan(-1);
@@ -1019,7 +969,7 @@ describe('agent-runtime hosts never leak the Claude "Agent tool" name', () => {
     ['hermes', 'delegate_task'],
     ['gbrain', 'sessions_spawn'],
     ['openclaw', 'sessions_spawn'],
-    ['factory', 'delegation'],
+    ['muse', 'dispatch a subagent'],
   ])('%s renders map every Agent tool phrasing to %s', async (host, token) => {
     const result = await runGeneration({ host: host as 'hermes', outputRoot: path.join(OUT, host), contentLinkRoot: null });
     expect(result.exitCode).toBe(0);

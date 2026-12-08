@@ -1,5 +1,16 @@
 # gstack development
 
+## CyberBrown fork rules
+
+Read [docs/FORK.md](docs/FORK.md) first. Upstream is fetch-only; never push or
+open PRs, issues, or comments on garrytan/gstack. Use branches and PRs on
+CyberBrown/gstack, Bun rather than npm, and the approved secret store rather
+than repository files for credentials. Keep `~/.claude/settings.json`
+machine-agnostic and do not hard-reset an install before checking its remotes.
+Fork-only changes do not bump upstream `VERSION`; record them in `docs/FORK.md`.
+Outside-voice prompts stay in private files, and model-authored text is never
+interpolated into shell source.
+
 ## Commands
 
 ```bash

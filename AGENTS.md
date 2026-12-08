@@ -4,6 +4,13 @@ gstack is a collection of SKILL.md files that give AI agents structured roles fo
 software development. Each skill is a specialist: CEO reviewer, eng manager,
 designer, QA lead, release engineer, debugger, and more.
 
+> **Fork note (CyberBrown/gstack).** Read `docs/FORK.md` before changing the
+> intentional fork delta. Work by branch + PR on CyberBrown/gstack only; never
+> push or open PRs, issues, or comments on garrytan/gstack. Keep credentials in
+> the approved secret store, keep host settings machine-agnostic, and never
+> hard-reset an install to a remote named `origin` without checking where it
+> points.
+
 ## Available skills
 
 Skills live in `.agents/skills/` (or `~/.claude/skills/gstack/` on Claude Code).

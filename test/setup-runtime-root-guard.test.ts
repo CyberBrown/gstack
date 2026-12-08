@@ -1,10 +1,10 @@
 /**
- * #3084 (data loss): with the gstack checkout at ~/.cursor/skills/gstack and
- * ~/.claude/skills/gstack a symlink to it, `./setup --host cursor` swapped the
- * Cursor runtime root in over the checkout and deleted it, and `--status` had
+ * #3084 (data loss): with the gstack checkout at ~/.config/muse/skills/gstack and
+ * ~/.claude/skills/gstack a symlink to it, `./setup --host muse` swapped the
+ * Muse runtime root in over the checkout and deleted it, and `--status` had
  * suggested exactly that command. Setup now refuses to replace or remove a
  * runtime root that is, or contains, the running checkout (before any write,
- * and again in _activate_runtime_root, which covers all six host arms), and
+ * and again in _activate_runtime_root, which covers every host arm), and
  * `--status` suggests moving the checkout instead. Positive controls: the
  * canonical Claude install, a repeat ./setup, and the Codex direct-install
  * migration still succeed.
@@ -22,40 +22,40 @@ afterAll(cleanupSeed);
 const ANCHOR = 'docs/troubleshooting.md#setup-runtime-root-contains-checkout';
 
 describe.skipIf(process.platform === 'win32')('setup never replaces a runtime root that holds the running checkout (#3084)', () => {
-  function cursorLayout() {
+  function museLayout() {
     const f = makeFixture();
-    const src = makeSource(f, join(f.home, '.cursor/skills/gstack'));
+    const src = makeSource(f, join(f.home, '.config/muse/skills/gstack'));
     const claudeLink = join(f.home, '.claude/skills/gstack');
     fixtureMkdirSync(join(f.home, '.claude/skills'), { recursive: true });
     symlinkSync(src, claudeLink, 'dir');
     return { f, src: realpathSync(src), claudeLink };
   }
 
-  test('the issue layout: --status suggests the move, and ./setup --host cursor is refused with the checkout byte-identical', () => {
-    const { f, src, claudeLink } = cursorLayout();
-    const move = `rm ${claudeLink} && mv ${src} ${claudeLink} && cd ${claudeLink} && ./setup --host claude && ./setup --host cursor`;
+  test('the issue layout: --status suggests the move, and ./setup --host muse is refused with the checkout byte-identical', () => {
+    const { f, src, claudeLink } = museLayout();
+    const move = `rm ${claudeLink} && mv ${src} ${claudeLink} && cd ${claudeLink} && ./setup --host claude && ./setup --host muse`;
 
     const status = runSetup(f, join(src, 'setup'), ['--status']);
     expect(status.stdout).toContain(move);
     expect(status.stdout).toContain(ANCHOR);
-    expect(status.stdout).not.toContain(`register it: cd ${src} && ./setup --host cursor`);
+    expect(status.stdout).not.toContain(`register it: cd ${src} && ./setup --host muse`);
 
     const before = tree(src);
-    const r = runSetup(f, join(src, 'setup'), ['--host', 'cursor']);
+    const r = runSetup(f, join(src, 'setup'), ['--host', 'muse']);
     expect(r.status, r.stdout + r.stderr).toBe(1);
-    expect(r.stderr).toContain(`gstack setup: refusing to replace ${src} for cursor: this runtime directory contains the source checkout setup runs from`);
+    expect(r.stderr).toContain(`gstack setup: refusing to replace ${src} for muse: this runtime directory contains the source checkout setup runs from`);
     expect(r.stderr).toContain('Nothing was changed.');
     expect(r.stderr).toContain(`    ${move}`);
     expect(r.stderr).toContain(`https://github.com/garrytan/gstack/blob/main/${ANCHOR}`);
     expect(r.stderr).not.toContain('previous install was left in place');
     expect(tree(src)).toEqual(before);
     expect(lstatSync(claudeLink).isSymbolicLink()).toBe(true);
-    expect(registryRows(f).filter(row => row[0] === 'cursor')).toEqual([]);
+    expect(registryRows(f).filter(row => row[0] === 'muse')).toEqual([]);
   }, 90_000);
 
   test('a checkout nested inside a host runtime root is refused for every arm that writes a root', () => {
-    for (const [host, root] of [['kiro', '.kiro/skills/gstack'], ['factory', '.factory/skills/gstack'], ['opencode', '.config/opencode/skills/gstack'],
-      ['copilot', '.copilot/skills/gstack'], ['agy', '.gemini/antigravity-cli/skills/gstack'], ['gemini', '.gemini/skills/gstack']] as const) {
+    for (const [host, root] of [['copilot', '.copilot/skills/gstack'], ['agy', '.gemini/antigravity-cli/skills/gstack'],
+      ['gemini', '.gemini/skills/gstack'], ['muse', '.config/muse/skills/gstack']] as const) {
       const f = makeFixture();
       const src = makeSource(f, join(f.home, root, 'checkout'));
       const before = tree(join(f.home, root));
@@ -72,7 +72,7 @@ describe.skipIf(process.platform === 'win32')('setup never replaces a runtime ro
     const fn = setup.slice(setup.indexOf('_activate_runtime_root() {'));
     expect(fn.slice(0, fn.indexOf('\n}\n'))).toMatch(/_runtime_root_refused "\$\{_SETUP_ARM%%\t\*\}" "\$root" && return 1/);
     const arms = [...setup.matchAll(/_activate_runtime_root create_(\w+)_runtime_root/g)].map(m => m[1]);
-    expect([...new Set(arms)].sort()).toEqual(['agy', 'codex', 'copilot', 'cursor', 'factory', 'gemini', 'opencode']);
+    expect([...new Set(arms)].sort()).toEqual(['agy', 'codex', 'copilot', 'gemini', 'muse']);
   });
 
   test('control: the canonical ~/.claude/skills/gstack install and a repeat ./setup succeed', () => {
@@ -91,35 +91,25 @@ describe.skipIf(process.platform === 'win32')('setup never replaces a runtime ro
   test('control: a runtime root that is a symlink to the checkout is replaced, and the checkout survives', () => {
     const f = makeFixture();
     const src = makeSource(f, join(f.dir, 'gstack'));
-    fixtureMkdirSync(join(f.home, '.cursor/skills'), { recursive: true });
-    symlinkSync(src, join(f.home, '.cursor/skills/gstack'), 'dir');
-    const r = runSetup(f, join(src, 'setup'), ['--host', 'cursor']);
+    fixtureMkdirSync(join(f.home, '.config/muse/skills'), { recursive: true });
+    symlinkSync(src, join(f.home, '.config/muse/skills/gstack'), 'dir');
+    const r = runSetup(f, join(src, 'setup'), ['--host', 'muse']);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stderr).not.toContain('refusing to replace');
-    expect(lstatSync(join(f.home, '.cursor/skills/gstack')).isSymbolicLink()).toBe(false);
-    expect(existsSync(join(f.home, '.cursor/skills/gstack/SKILL.md'))).toBe(true);
+    expect(lstatSync(join(f.home, '.config/muse/skills/gstack')).isSymbolicLink()).toBe(false);
+    expect(existsSync(join(f.home, '.config/muse/skills/gstack/SKILL.md'))).toBe(true);
     for (const file of ['setup', 'VERSION', 'bin/gstack-hook-check']) expect(existsSync(join(src, file))).toBe(true);
   }, 120_000);
 
-  test('a Kiro checkout at ~/.kiro/skills/gstack is refused, not linked into itself', () => {
-    const f = makeFixture();
-    const src = makeSource(f, join(f.home, '.kiro/skills/gstack'));
-    const before = tree(src);
-    const r = runSetup(f, join(src, 'setup'), ['--host', 'kiro']);
-    expect(r.status, r.stdout + r.stderr).toBe(1);
-    expect(r.stderr).toContain(`refusing to replace ${realpathSync(src)} for kiro`);
-    expect(tree(src)).toEqual(before);
-  }, 120_000);
-
-  test('control: a Cursor install from a checkout elsewhere replaces its runtime root, twice', () => {
+  test('control: a Muse install from a checkout elsewhere replaces its runtime root, twice', () => {
     const f = makeFixture();
     const src = makeSource(f, join(f.dir, 'gstack'));
     for (let run = 0; run < 2; run++) {
-      const r = runSetup(f, join(src, 'setup'), ['--host', 'cursor']);
+      const r = runSetup(f, join(src, 'setup'), ['--host', 'muse']);
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(r.stderr).not.toContain('refusing to replace');
     }
-    expect(existsSync(join(f.home, '.cursor/skills/gstack/SKILL.md'))).toBe(true);
+    expect(existsSync(join(f.home, '.config/muse/skills/gstack/SKILL.md'))).toBe(true);
     expect(existsSync(join(src, 'setup'))).toBe(true);
   }, 120_000);
 
@@ -147,7 +137,7 @@ describe.skipIf(process.platform === 'win32')('setup never replaces a runtime ro
         'gstack_install_registry_render() { cat; }',
         helpers,
         `SOURCE_GSTACK_DIR='${src}'`,
-        `_setup_arm_begin cursor global '${join(base, 'skills')}'`,
+        `_setup_arm_begin muse global '${join(base, 'skills')}'`,
         `_SETUP_ARM_ROOT='${root}' _SETUP_REFUSED='${refused}'`,
         '_setup_exit_summary 1',
       ].join('\n')], { encoding: 'utf8', timeout: 10_000 }).stderr;
@@ -155,7 +145,7 @@ describe.skipIf(process.platform === 'win32')('setup never replaces a runtime ro
       const gone = summary(join(base, 'gone'), join(base, 'skills', 'gstack'));
       expect(gone).not.toContain('left in place');
       expect(gone).toContain('its install could not be verified');
-      expect(gone).toContain('git clone --depth 1 https://github.com/garrytan/gstack.git ~/gstack && cd ~/gstack && ./setup --host cursor');
+      expect(gone).toContain('git clone --depth 1 https://github.com/garrytan/gstack.git ~/gstack && cd ~/gstack && ./setup --host muse');
       expect(summary(join(base, 'src'), join(base, 'skills', 'missing-root'))).toContain('could not be verified');
       expect(summary(join(base, 'src'), join(base, 'skills', 'gstack'), 'refused: moved')).toContain('refused: moved');
     } finally {

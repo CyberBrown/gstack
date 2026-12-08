@@ -3,7 +3,7 @@
  * runtime root setup builds for that host (#1077 residue, fix wave C2).
  *
  * Env-var hosts reach gstack only through their runtime root
- * (~/.codex/skills/gstack, ~/.factory/skills/gstack, ...). The roots carried
+ * (~/.codex/skills/gstack, ~/.config/muse/skills/gstack, ...). The roots carried
  * bin/, lib/ and the compiled tools, but not the files the shared preamble and
  * several skills read on demand: the jargon list and question registry, the
  * AskUserQuestion split and CJK docs, the DX Hall of Fame, the test-value bar,
@@ -30,15 +30,13 @@ const renderDir = path.join(tmp, 'render');
 const src = path.join(tmp, 'gstack');
 
 // Host -> the setup function that builds its global runtime root. Kiro builds
-// its root inline in the Kiro arm and is covered by a source assertion below.
+// its root inline in a host arm and is covered by a source assertion below.
 const ROOT_BUILDERS: Record<string, string> = {
   codex: 'create_codex_runtime_root',
-  factory: 'create_factory_runtime_root',
-  opencode: 'create_opencode_runtime_root',
-  cursor: 'create_cursor_runtime_root',
   copilot: 'create_copilot_runtime_root',
   agy: 'create_agy_runtime_root',
   gemini: 'create_gemini_runtime_root',
+  muse: 'create_muse_runtime_root',
 };
 
 // Deferred, with the reason recorded in TODOS.md: /ship's measure loop runs
@@ -238,9 +236,9 @@ describe.skipIf(process.platform === 'win32')('runtime roots carry every $GSTACK
     expect(fs.existsSync(path.join(root, 'plan-devex-review', 'SKILL.md'))).toBe(false);
   });
 
-  test('the Kiro arm uses the same shared asset helpers as every other root', () => {
-    const arm = SETUP_SRC.slice(SETUP_SRC.indexOf('# 6. Install for Kiro CLI'), SETUP_SRC.indexOf('# 6b. Install for Factory Droid'));
-    expect(arm.includes('_link_runtime_dists "$SOURCE_GSTACK_DIR" "$KIRO_GSTACK"')).toBe(true);
-    expect(arm.includes('_copy_runtime_skill_refs "$KIRO_DIR" "$KIRO_GSTACK"')).toBe(true);
+  test('the Muse arm uses the same shared asset helpers as every other root', () => {
+    const arm = SETUP_SRC.slice(SETUP_SRC.indexOf('# 6h. Install for Muse'), SETUP_SRC.indexOf('# 7. Create .agents/ sidecar'));
+    expect(arm.includes('_activate_runtime_root create_muse_runtime_root')).toBe(true);
+    expect(arm.includes('link_muse_skill_dirs')).toBe(true);
   });
 });

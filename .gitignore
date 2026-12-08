@@ -37,14 +37,10 @@ lib/cso/images/gstack-cso-preparation
 .claude/scheduled_tasks.lock
 .claude/*.lock
 .agents/
-.factory/
-.kiro/
-.opencode/
-.slate/
-.cursor/
 .copilot/
 .agy/
 .gemini-cli/
+.muse/
 .openclaw/
 .hermes/
 .gbrain/

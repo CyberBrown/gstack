@@ -51,15 +51,15 @@ describe.skipIf(process.platform === 'win32')('installed-hosts record (bin/gstac
     const root = tmpRoot();
     const file = path.join(root, '.gstack-installed-hosts');
     expect(sh(`gstack_render_hosts_add "${root}" codex claude`).status).toBe(0);
-    expect(sh(`gstack_render_hosts_add "${root}" factory nonsense`).status).toBe(0);
-    expect(sh(`gstack_render_hosts_read "${root}"`).stdout).toBe('claude\ncodex\nfactory\n');
+    expect(sh(`gstack_render_hosts_add "${root}" muse nonsense`).status).toBe(0);
+    expect(sh(`gstack_render_hosts_read "${root}"`).stdout).toBe('claude\ncodex\nmuse\n');
     expect(fs.readFileSync(file, 'utf8')).toContain('# Hosts installed from this gstack checkout');
     const stamp = new Date('2001-01-01');
     fs.utimesSync(file, stamp, stamp);
     expect(sh(`gstack_render_hosts_add "${root}" codex`).status).toBe(0);
     expect(fs.statSync(file).mtime.getTime()).toBe(stamp.getTime());
     fs.appendFileSync(file, 'hermes  # rendered by hand\n\nbogus\n');
-    expect(sh(`gstack_render_hosts_read "${root}"`).stdout).toBe('claude\ncodex\nfactory\nhermes\n');
+    expect(sh(`gstack_render_hosts_read "${root}"`).stdout).toBe('claude\ncodex\nhermes\nmuse\n');
   });
 
   test('selection: no record renders every host; a record renders claude plus its hosts; GSTACK_RENDER_HOSTS=all overrides', () => {
@@ -98,11 +98,11 @@ describe.skipIf(process.platform === 'win32')('scripts/build.sh renders the reco
 
   test('an install renders claude, then each recorded host, and prints them', () => {
     const root = tmpRoot();
-    fs.writeFileSync(path.join(root, '.gstack-installed-hosts'), 'codex\nfactory\n');
+    fs.writeFileSync(path.join(root, '.gstack-installed-hosts'), 'codex\nmuse\n');
     const r = renderCalls(root);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.calls).toEqual(['run gen:skill-docs --host claude', 'run gen:skill-docs --host codex', 'run gen:skill-docs --host factory']);
-    expect(r.stdout).toContain(`Rendering skills for: claude codex factory (recorded in ${root}/.gstack-installed-hosts; GSTACK_RENDER_HOSTS=all renders every host)`);
+    expect(r.calls).toEqual(['run gen:skill-docs --host claude', 'run gen:skill-docs --host codex', 'run gen:skill-docs --host muse']);
+    expect(r.stdout).toContain(`Rendering skills for: claude codex muse (recorded in ${root}/.gstack-installed-hosts; GSTACK_RENDER_HOSTS=all renders every host)`);
   });
 
   test('GSTACK_RENDER_HOSTS=all renders every host inside an install', () => {
@@ -134,7 +134,7 @@ describe.skipIf(process.platform === 'win32')('scripts/build.sh renders the reco
 });
 
 describe.skipIf(process.platform === 'win32')('setup records each host it installs and never forgets one', () => {
-  test('claude, then codex, then factory: the record grows and each recorded host keeps its render', () => {
+  test('claude, then codex, then muse: the record grows and each recorded host keeps its render', () => {
     const f = makeFixture();
     const src = makeSource(f, path.join(f.home, '.claude/skills/gstack'));
     const setup = (args: string[]) => {
@@ -146,27 +146,27 @@ describe.skipIf(process.platform === 'win32')('setup records each host it instal
     expect(fs.existsSync(path.join(src, '.agents'))).toBe(false);
     expect(setup(['--host', 'codex'])).toEqual(['claude', 'codex']);
     expect(skillCount(path.join(src, '.agents'))).toBeGreaterThan(40);
-    expect(setup(['--host', 'factory'])).toEqual(['claude', 'codex', 'factory']);
+    expect(setup(['--host', 'muse'])).toEqual(['claude', 'codex', 'muse']);
     expect(skillCount(path.join(src, '.agents'))).toBeGreaterThan(40);
-    expect(skillCount(path.join(src, '.factory'))).toBeGreaterThan(40);
+    expect(skillCount(path.join(src, '.muse'))).toBeGreaterThan(40);
     // The updater path (/gstack-upgrade and gstack-session-update) refreshes
     // every registered install; the record and both renders survive it.
     const r = runSetup(f, path.join(src, 'setup'), ['--refresh-registered']);
     expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(registryRows(f).map(row => row[0]).sort()).toEqual(['claude', 'codex', 'factory']);
-    expect(setup([])).toEqual(['claude', 'codex', 'factory']);
+    expect(registryRows(f).map(row => row[0]).sort()).toEqual(['claude', 'codex', 'muse']);
+    expect(setup([])).toEqual(['claude', 'codex', 'muse']);
     expect(skillCount(path.join(src, '.agents'))).toBeGreaterThan(40);
-    expect(skillCount(path.join(src, '.factory'))).toBeGreaterThan(40);
-    for (const dir of RENDER_DIRS.filter(d => d !== '.agents' && d !== '.factory')) expect(fs.existsSync(path.join(src, dir)), dir).toBe(false);
+    expect(skillCount(path.join(src, '.muse'))).toBeGreaterThan(40);
+    for (const dir of RENDER_DIRS.filter(d => d !== '.agents' && d !== '.muse')) expect(fs.existsSync(path.join(src, dir)), dir).toBe(false);
   }, 240_000);
 
   test('an install made before the record keeps the hosts the registry says it serves', () => {
     const f = makeFixture();
     const src = makeSource(f, path.join(f.home, '.claude/skills/gstack'));
-    expect(runSetup(f, path.join(src, 'setup'), ['--host', 'factory']).status).toBe(0);
+    expect(runSetup(f, path.join(src, 'setup'), ['--host', 'muse']).status).toBe(0);
     fs.rmSync(path.join(src, '.gstack-installed-hosts'));
     const r = runSetup(f, path.join(src, 'setup'), []);
     expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(fs.readFileSync(path.join(src, '.gstack-installed-hosts'), 'utf8')).toContain('\nclaude\nfactory\n');
+    expect(fs.readFileSync(path.join(src, '.gstack-installed-hosts'), 'utf8')).toContain('\nclaude\nmuse\n');
   }, 120_000);
 });

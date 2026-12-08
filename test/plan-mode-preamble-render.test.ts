@@ -28,11 +28,11 @@ function renders(rel: string): string[] {
 describe('every installed-skill render carries the plan-mode arg', () => {
   test('setup: every gen:skill-docs call site, with the key read once', () => {
     const lines = renders('setup');
-    expect(lines.length).toBeGreaterThanOrEqual(16);
+    expect(lines.length).toBeGreaterThanOrEqual(13);
     for (const line of lines) expect(line, line).toContain(PLAN_ARG);
     const setup = fs.readFileSync(path.join(ROOT, 'setup'), 'utf8');
     expect(setup.split(CONFIG_READ).length - 1).toBe(1);
-    expect(setup.indexOf(CONFIG_READ)).toBeLessThan(setup.indexOf('bun_cmd run gen:skill-docs --host factory'));
+    expect(setup.indexOf(CONFIG_READ)).toBeLessThan(setup.indexOf('bun_cmd run gen:skill-docs --host copilot'));
   });
 
   test('the Claude render helper, gbrain-refresh and the relink router render', () => {
@@ -49,7 +49,7 @@ describe('every installed-skill render carries the plan-mode arg', () => {
   test('setup: a build (which renders without the arg) does not skip the host re-renders when the key is off', () => {
     const setup = fs.readFileSync(path.join(ROOT, 'setup'), 'utf8');
     const guards = setup.split('\n').filter(line => /^if \[ "\$INSTALL_[A-Z]+" -eq 1 \] && .*NEEDS_BUILD/.test(line));
-    expect(guards.length).toBe(6);
+    expect(guards.length).toBe(4);
     for (const line of guards) expect(line, line).toContain('{ [ "$NEEDS_BUILD" -eq 0 ] || [ -n "$_PLAN_MODE_ARG" ]; }');
   });
 

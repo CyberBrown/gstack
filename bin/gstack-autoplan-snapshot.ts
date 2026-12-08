@@ -1,11 +1,16 @@
 #!/usr/bin/env -S bun --no-env-file --config=/dev/null
 /** Autoplan's blind reviewer inputs contain only the current implementation plan. */
 import { createHash } from 'node:crypto';
-import { linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
 const PHASES = ['ceo', 'design', 'dx', 'eng'];
 const sha256 = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
+
+function writeImmutable(file: string, content: string | Buffer) {
+  writeFileSync(file, content, { flag: 'wx', mode: 0o444 });
+  chmodSync(file, 0o444);
+}
 
 // Exact terms from Autoplan's existing Phase 0 DX trigger. Count occurrences,
 // not a subjective reinterpretation of whether an API is internal or external.
@@ -587,8 +592,8 @@ export function prepareMethodology(phase: string, skillFile: string, restorePath
       lines: content.toString('utf8').split('\n').length,
       readRanges: methodologyReadRanges(content.toString('utf8').split('\n').length), sources,
       instruction: 'Read methodologyPath at every readRanges offset/limit, including the final chunk, before create or dispatch; log successful ranges through EOF. Apply the existing Autoplan skip list and overrides. This artifact supplies exact methodology, not proof of reading or execution.' };
-    writeFileSync(methodologyPath, content, { flag: 'wx', mode: 0o444 });
-    writeFileSync(join(directory, 'methodology.json'), JSON.stringify(manifest) + '\n', { flag: 'wx', mode: 0o444 });
+    writeImmutable(methodologyPath, content);
+    writeImmutable(join(directory, 'methodology.json'), JSON.stringify(manifest) + '\n');
     return manifest;
   } catch (error) {
     rmSync(directory, { recursive: true, force: true });
@@ -679,10 +684,10 @@ If the file cannot be fully read, report the read failure instead of a completed
       sourceSnapshotPath, sourceSha256: sha256(sourceContent), sourceBytes: Buffer.byteLength(sourceContent),
       nativePromptPath, nativePromptSha256, nativePromptBytes, nativePromptLines, nativeDispatchPrompt,
       dxScope: dxTermsFor(content) };
-    writeFileSync(sourceSnapshotPath, sourceContent, { flag: 'wx', mode: 0o444 });
-    writeFileSync(snapshotPath, content, { flag: 'wx', mode: 0o444 });
-    writeFileSync(nativePromptPath, nativePrompt, { flag: 'wx', mode: 0o444 });
-    writeFileSync(join(directory, 'snapshot.json'), JSON.stringify(manifest) + '\n', { flag: 'wx', mode: 0o444 });
+    writeImmutable(sourceSnapshotPath, sourceContent);
+    writeImmutable(snapshotPath, content);
+    writeImmutable(nativePromptPath, nativePrompt);
+    writeImmutable(join(directory, 'snapshot.json'), JSON.stringify(manifest) + '\n');
     return { ...manifest, nativePrompt, baselineEdits: {
       record: `<!-- autoplan-baseline-edits:${phase} ${JSON.stringify({ sourceSha256: manifest.sourceSha256, replacements: [] })} -->`,
       instructions: 'Optional: put one unfenced record in Review record only. Use this exact compact JSON shape; each replacement is {"oldText":"exact unique old span","newText":"replacement (empty deletes)"}. Bind sourceSha256 to this snapshot. Replacements must not overlap or touch accepted blocks. Leave all other Implementation bytes intact; amend also accepts the untouched snapshot baseline. Describe approved replacements in current accepted requirements. This verifies explained bytes, not approval or completeness.'
@@ -827,7 +832,7 @@ Saving a report in ACTIVE_PLAN or printing it through Bash does not publish it.
 Preparation and a Read result complete neither verification nor publication.
 `;
     const closePacketPath = join(dirname(prepared.reviewInputPath), 'close-packet.md');
-    writeFileSync(closePacketPath, content, { flag: 'wx', mode: 0o444 });
+    writeImmutable(closePacketPath, content);
     return { ...binding, closePacketPath, closePacketSha256: sha256(content),
       closePacketBytes: Buffer.byteLength(content), closePacketLines: content.split('\n').length,
       readRanges: methodologyReadRanges(content.split('\n').length), phaseComplete: false,

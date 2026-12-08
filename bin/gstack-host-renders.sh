@@ -5,12 +5,12 @@
 # Sourced, never executed: scripts/build.sh, setup and the gstack-upgrade
 # migration source it. Bash 3.2 clean.
 #
-# A checkout renders one skills tree per host (.agents/ for Codex, .factory/,
-# .kiro/, ...). Rendering all of them inside an install put ~576 extra SKILL.md
+# A checkout renders one skills tree per host (.agents/ for Codex, .muse/, ...).
+# Rendering all of them inside an install put ~576 extra SKILL.md
 # files (32 MB) under ~/.claude/skills/gstack, a tree Claude Code and
 # Cursor-agent scan (#1694). Instead:
 #   - setup adds each host it installs to $ROOT/.gstack-installed-hosts. The
-#     record is additive: ./setup --host codex never drops a recorded factory.
+#     record is additive: ./setup --host codex never drops a recorded Muse.
 #   - scripts/build.sh renders claude plus the recorded hosts. A checkout with
 #     no record (a development checkout) or GSTACK_RENDER_HOSTS=all renders
 #     every host.
@@ -24,7 +24,7 @@
 # host:render-dir for every host whose render lives in its own checkout dir.
 # Claude renders into the tracked tree. test/host-renders.test.ts keeps this
 # equal to hostSubdir in hosts/*.ts.
-GSTACK_HOST_RENDER_DIRS="codex:.agents kiro:.kiro factory:.factory opencode:.opencode cursor:.cursor copilot:.copilot agy:.agy gemini:.gemini-cli slate:.slate openclaw:.openclaw hermes:.hermes gbrain:.gbrain"
+GSTACK_HOST_RENDER_DIRS="codex:.agents copilot:.copilot agy:.agy gemini:.gemini-cli muse:.muse openclaw:.openclaw hermes:.hermes gbrain:.gbrain"
 
 gstack_render_hosts_file() { printf '%s/.gstack-installed-hosts\n' "$1"; }
 

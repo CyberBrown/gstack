@@ -146,7 +146,7 @@ const CLAUDE_GENERATED_SKILLS = ALL_SKILLS.filter(s => !CLAUDE_SKIPPED.has(s.dir
 
 // ─── Out-dir render isolation ────────────────────────────────
 // Every generator invocation in this file that used to regenerate the live
-// tree (the gitignored .agents/.factory/... host dirs included) now renders
+// tree (the gitignored host dirs included) now renders
 // into this module-level out-dir: ONE `--host all` render covers the claude
 // host plus every external host, and all golden-artifact reads plus the
 // per-host `--dry-run` determinism checks point here. The tracked tree is
@@ -2999,138 +2999,65 @@ describe('Codex generation (--host codex)', () => {
   });
 });
 
-// ─── Factory generation tests ────────────────────────────────
+// ─── Muse generation tests ─────────────────────────────────
 
-describe('Factory generation (--host factory)', () => {
-  // .factory/ is gitignored — read the module-level out-dir render
-  // (--host all covers factory) instead of regenerating in place.
-  const FACTORY_DIR = path.join(EXTERNAL_OUT, '.factory', 'skills');
-
-  // Fresh out-dir → the vendored-dev-mode symlink loop can never occur, so
-  // every template renders (see the Codex discovery note above).
-  const FACTORY_SKILLS = (() => {
-    const skills: Array<{ dir: string; factoryName: string }> = [];
-    if (fs.existsSync(path.join(ROOT, 'SKILL.md.tmpl'))) {
-      skills.push({ dir: '.', factoryName: 'gstack' });
-    }
+describe('Muse generation (--host muse)', () => {
+  const MUSE_DIR = path.join(EXTERNAL_OUT, '.muse', 'skills');
+  const MUSE_SKILLS = (() => {
+    const skills: Array<{ dir: string; museName: string }> = [];
+    if (fs.existsSync(path.join(ROOT, 'SKILL.md.tmpl'))) skills.push({ dir: '.', museName: 'gstack' });
     for (const entry of fs.readdirSync(ROOT, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') continue;
-      if (entry.name === 'codex') continue;
-      if (RETIRED_SKILLS.includes(entry.name)) continue;
+      if (entry.name === 'codex' || RETIRED_SKILLS.includes(entry.name)) continue;
       if (!fs.existsSync(path.join(ROOT, entry.name, 'SKILL.md.tmpl'))) continue;
-      const factoryName = entry.name.startsWith('gstack-') ? entry.name : `gstack-${entry.name}`;
-      skills.push({ dir: entry.name, factoryName });
+      const museName = entry.name.startsWith('gstack-') ? entry.name : `gstack-${entry.name}`;
+      skills.push({ dir: entry.name, museName });
     }
     return skills;
   })();
 
-  test('--host factory generates correct output paths', () => {
-    for (const skill of FACTORY_SKILLS) {
-      const skillMd = path.join(FACTORY_DIR, skill.factoryName, 'SKILL.md');
+  test('--host muse generates every skill at its namespaced path', () => {
+    for (const skill of MUSE_SKILLS) {
+      const skillMd = path.join(MUSE_DIR, skill.museName, 'SKILL.md');
       expect(fs.existsSync(skillMd)).toBe(true);
-    }
-  });
-
-  test('Factory frontmatter has name + description + user-invocable', () => {
-    for (const skill of FACTORY_SKILLS) {
-      const content = fs.readFileSync(path.join(FACTORY_DIR, skill.factoryName, 'SKILL.md'), 'utf-8');
-      const fmEnd = content.indexOf('\n---', 4);
-      const frontmatter = content.slice(4, fmEnd);
-      expect(frontmatter).toContain('name:');
+      const content = fs.readFileSync(skillMd, 'utf8');
+      const frontmatter = content.slice(4, content.indexOf('\n---', 4));
+      expect(frontmatter).toContain(`name: ${skill.museName}`);
       expect(frontmatter).toContain('description:');
-      expect(frontmatter).toContain('user-invocable: true');
       expect(frontmatter).not.toContain('allowed-tools:');
       expect(frontmatter).not.toContain('preamble-tier:');
-      expect(frontmatter).not.toContain('sensitive:');
+      expect(fs.existsSync(path.join(MUSE_DIR, skill.museName, 'agents', 'openai.yaml'))).toBe(false);
     }
   });
 
-  test('sensitive skills have disable-model-invocation', () => {
-    const SENSITIVE = ['gstack-ship', 'gstack-land-and-deploy', 'gstack-guard', 'gstack-careful', 'gstack-freeze', 'gstack-unfreeze'];
-    for (const name of SENSITIVE) {
-      const content = fs.readFileSync(path.join(FACTORY_DIR, name, 'SKILL.md'), 'utf-8');
-      const fmEnd = content.indexOf('\n---', 4);
-      const frontmatter = content.slice(4, fmEnd);
-      expect(frontmatter).toContain('disable-model-invocation: true');
-    }
-  });
-
-  test('non-sensitive skills lack disable-model-invocation', () => {
-    const NON_SENSITIVE = ['gstack-qa', 'gstack-review', 'gstack-office-hours', 'gstack-browse'];
-    for (const name of NON_SENSITIVE) {
-      const content = fs.readFileSync(path.join(FACTORY_DIR, name, 'SKILL.md'), 'utf-8');
-      const fmEnd = content.indexOf('\n---', 4);
-      const frontmatter = content.slice(4, fmEnd);
-      expect(frontmatter).not.toContain('disable-model-invocation');
-    }
-  });
-
-  test('no .claude/skills/ in Factory output', () => {
-    for (const skill of FACTORY_SKILLS) {
-      const content = readSkillStartup(path.join(FACTORY_DIR, skill.factoryName, 'SKILL.md'));
+  test('Muse output rewrites Claude skill paths and installs both outside-review wrappers', () => {
+    for (const skill of MUSE_SKILLS) {
+      const content = readSkillStartup(path.join(MUSE_DIR, skill.museName, 'SKILL.md'));
       expect(content).not.toContain('.claude/skills');
-    }
-  });
-
-  test('no ~/.claude/skills/ paths in Factory output', () => {
-    for (const skill of FACTORY_SKILLS) {
-      const content = readSkillStartup(path.join(FACTORY_DIR, skill.factoryName, 'SKILL.md'));
-      // ~/.claude/skills should be rewritten, but ~/.claude/plans is legitimate
-      // (plan directory lookup) and ~/.claude/ in codex prompts is intentional
       expect(content).not.toContain('~/.claude/skills');
     }
-  });
-
-  test('Factory installs both outside-review wrapper skills', () => {
     for (const skill of ['gstack-codex', 'gstack-claude-code']) {
-      expect(fs.existsSync(path.join(FACTORY_DIR, skill, 'SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(MUSE_DIR, skill, 'SKILL.md'))).toBe(true);
     }
   });
 
-  test('Factory keeps Codex integration blocks', () => {
-    // Factory users CAN use Codex second opinions (codex exec is a standalone binary)
-    const shipContent = fs.readFileSync(path.join(FACTORY_DIR, 'gstack-ship', 'SKILL.md'), 'utf-8') + '\n' + fs.readFileSync(path.join(FACTORY_DIR, 'gstack-ship', 'sections', 'preflight.md'), 'utf-8');
-    expect(shipContent).toContain('codex');
-  });
-
-  test('no agents/openai.yaml in Factory output', () => {
-    for (const skill of FACTORY_SKILLS) {
-      const yamlPath = path.join(FACTORY_DIR, skill.factoryName, 'agents', 'openai.yaml');
-      expect(fs.existsSync(yamlPath)).toBe(false);
-    }
-  });
-
-  test('--host droid alias works', () => {
-    const factoryResult = Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', 'factory', '--dry-run', '--out-dir', EXTERNAL_OUT], {
-      cwd: ROOT, stdout: 'pipe', stderr: 'pipe', timeout: 120_000,
-    });
-    const droidResult = Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', 'droid', '--dry-run', '--out-dir', EXTERNAL_OUT], {
-      cwd: ROOT, stdout: 'pipe', stderr: 'pipe', timeout: 120_000,
-    });
-    expect(factoryResult.exitCode).toBe(0);
-    expect(droidResult.exitCode).toBe(0);
-    expect(factoryResult.stdout.toString()).toBe(droidResult.stdout.toString());
-  });
-
-  test('--host factory --dry-run freshness', () => {
-    const result = Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', 'factory', '--dry-run', '--out-dir', EXTERNAL_OUT], {
+  test('--host muse --dry-run freshness', () => {
+    const result = Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', 'muse', '--dry-run', '--out-dir', EXTERNAL_OUT], {
       cwd: ROOT, stdout: 'pipe', stderr: 'pipe', timeout: 120_000,
     });
     expect(result.exitCode).toBe(0);
     const output = result.stdout.toString();
-    for (const skill of FACTORY_SKILLS) {
-      expect(output).toContain(`FRESH: .factory/skills/${skill.factoryName}/SKILL.md`);
-    }
+    for (const skill of MUSE_SKILLS) expect(output).toContain(`FRESH: .muse/skills/${skill.museName}/SKILL.md`);
     expect(output).not.toContain('STALE');
   });
 
-  test('Factory preamble uses .factory paths', () => {
-    const skillDir = path.join(FACTORY_DIR, 'gstack-review');
-    const content = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf-8')
-      + '\n' + fs.readFileSync(path.join(skillDir, 'sections', 'full-workflow.md'), 'utf-8');
+  test('Muse review resolves its own runtime root', () => {
+    const skillDir = path.join(MUSE_DIR, 'gstack-review');
+    const content = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8')
+      + '\n' + fs.readFileSync(path.join(skillDir, 'sections', 'full-workflow.md'), 'utf8');
     expect(content).toContain('GSTACK_ROOT');
-    expect(content).toContain('_r=$(git rev-parse --show-toplevel 2>/dev/null)/.factory/skills/gstack');
-    expect(content).toContain('$GSTACK_BIN/gstack-config');
+    expect(content).toContain('.config/muse/skills/gstack');
+    expect(content).toContain('$GSTACK_BIN/gstack-skill-contract');
   });
 });
 
@@ -3262,9 +3189,9 @@ describe('setup script validation', () => {
     // exist slices to EOF and the assertion reads unrelated sections).
     const codexSection = setupContent.slice(
       setupContent.indexOf('# 5. Install for Codex'),
-      setupContent.indexOf('# 6. Install for Kiro')
+      setupContent.indexOf('# 6. Install for GitHub Copilot')
     );
-    expect(setupContent.indexOf('# 6. Install for Kiro')).toBeGreaterThan(-1);
+    expect(setupContent.indexOf('# 6. Install for GitHub Copilot')).toBeGreaterThan(-1);
     expect(codexSection).toContain('create_codex_runtime_root');
     expect(codexSection).toContain('link_codex_skill_dirs');
     expect(codexSection).not.toContain('link_claude_skill_dirs');
@@ -3362,19 +3289,17 @@ describe('setup script validation', () => {
     expect(claudeSection).toContain('link_claude_root_skill_alias "$SOURCE_GSTACK_DIR" "$INSTALL_SKILLS_DIR"');
   });
 
-  test('setup supports --host auto|claude|codex|kiro|opencode|cursor|openclaw|hermes; slate is informational', () => {
+  test('setup supports the retained hosts plus Muse', () => {
     expect(setupContent).toContain('--host');
-    // #2361: slate moved OUT of the install accept-list (it was accepted but
-    // never dispatched — a silent exit-0 no-op) into an informational arm.
-    expect(setupContent).toContain('claude|codex|kiro|factory|opencode|cursor|copilot|agy|gemini|openclaw|hermes|auto');
-    expect(setupContent).toMatch(/^ {2}slate\)/m);
+    expect(setupContent).toContain('claude|codex|copilot|agy|gemini|muse|openclaw|hermes|auto');
+    expect(setupContent).toMatch(/^ {2}gbrain\)/m);
   });
 
-  test('auto mode detects claude, codex, kiro, and opencode binaries', () => {
+  test('auto mode detects claude, codex, gemini, and muse binaries', () => {
     expect(setupContent).toContain('command -v claude');
     expect(setupContent).toContain('command -v codex');
-    expect(setupContent).toContain('command -v kiro-cli');
-    expect(setupContent).toContain('command -v opencode');
+    expect(setupContent).toContain('command -v gemini');
+    expect(setupContent).toContain('command -v muse');
   });
 
   // T1: Sidecar skip guard — prevents .agents/skills/gstack from being linked as a skill
@@ -3394,110 +3319,50 @@ describe('setup script validation', () => {
     expect(content).toContain('$GSTACK_ROOT/bin/');
   });
 
-  test('setup installs Kiro-native output and runtime assets', () => {
-    expect(setupContent).toContain('INSTALL_KIRO=');
-    expect(setupContent).toContain('kiro-cli');
-    expect(setupContent).toContain('KIRO_SKILLS=');
-    expect(setupContent).toContain('KIRO_SKILLS="$HOME/.kiro/skills"');
-    expect(setupContent).toContain('KIRO_DIR="$SOURCE_GSTACK_DIR/.kiro/skills"');
-    expect(setupContent).toContain('gen:skill-docs --host kiro');
-    expect(setupContent).toContain('$KIRO_GSTACK/lib');
+  test('setup installs Muse output and runtime assets', () => {
+    expect(setupContent).toContain('INSTALL_MUSE=');
+    expect(setupContent).toContain('MUSE_SKILLS="$HOME/.config/muse/skills"');
+    expect(setupContent).toContain('MUSE_GSTACK="$MUSE_SKILLS/gstack"');
+    expect(setupContent).toContain('gen:skill-docs --host muse');
+    expect(setupContent).toContain('create_muse_runtime_root');
+    expect(setupContent).toContain('link_muse_skill_dirs');
+    expect(setupContent).toContain('gstack ready (muse).');
   });
 
-  test('setup supports --host opencode with install section and OpenCode skill path vars', () => {
-    expect(setupContent).toContain('INSTALL_OPENCODE=');
-    expect(setupContent).toContain('OPENCODE_SKILLS="$HOME/.config/opencode/skills"');
-    expect(setupContent).toContain('OPENCODE_GSTACK="$OPENCODE_SKILLS/gstack"');
-  });
-
-  // --host cursor full install slice (#1358, PR #2547 by @szsunyuan re-derived)
-  test('auto mode detects Cursor via binary or ~/.cursor directory', () => {
-    expect(setupContent).toContain('command -v cursor');
-    expect(setupContent).toContain('[ -d "$HOME/.cursor" ] && INSTALL_CURSOR=1');
-  });
-
-  test('setup supports --host cursor with install section and Cursor skill path vars', () => {
-    expect(setupContent).toContain('INSTALL_CURSOR=');
-    expect(setupContent).toContain('CURSOR_SKILLS="$HOME/.cursor/skills"');
-    expect(setupContent).toContain('CURSOR_GSTACK="$CURSOR_SKILLS/gstack"');
-    expect(setupContent).toContain('create_cursor_runtime_root');
-    expect(setupContent).toContain('create_cursor_sidecar');
-    expect(setupContent).toContain('link_cursor_skill_dirs');
-    expect(setupContent).toContain('gstack ready (cursor).');
-  });
-
-  test('create_cursor_runtime_root exposes only Cursor runtime assets', () => {
-    const fnStart = setupContent.indexOf('create_cursor_runtime_root()');
-    const fnEnd = setupContent.indexOf('create_cursor_sidecar()', fnStart);
+  test('create_muse_runtime_root exposes the shared runtime assets', () => {
+    const fnStart = setupContent.indexOf('create_muse_runtime_root()');
+    const fnEnd = setupContent.indexOf('link_muse_skill_dirs()', fnStart);
     const fnBody = setupContent.slice(fnStart, fnEnd);
     expect(fnBody).toContain('gstack/SKILL.md');
     expect(fnBody).toContain('browse/dist');
     expect(fnBody).toContain('browse/bin');
     expect(fnBody).toContain('gstack-upgrade/SKILL.md');
-    // Review checklists and the other read-on-demand files come from the shared
-    // helpers, the same set every env-var root gets (#1077 residue): the Cursor
-    // render reads design-checklist.md and review/specialists too.
-    expect(fnBody).toContain('_link_runtime_dists "$gstack_dir" "$cursor_gstack"');
-    expect(fnBody).toContain('_copy_runtime_skill_refs "$cursor_dir" "$cursor_gstack"');
-    // bin scripts import ../lib — the two must travel together.
-    expect(fnBody).toContain('$cursor_gstack/lib');
-    expect(fnBody).not.toContain('qa/templates');
-    expect(fnBody).not.toContain('_link_or_copy "$gstack_dir" "$cursor_gstack"');
+    expect(fnBody).toContain('_link_runtime_dists "$gstack_dir" "$muse_gstack"');
+    expect(fnBody).toContain('_copy_runtime_skill_refs "$muse_dir" "$muse_gstack"');
+    expect(fnBody).toContain('for asset in bin lib browse/dist browse/bin');
+    expect(fnBody).toContain('_link_or_copy "$gstack_dir/$asset" "$muse_gstack/$asset"');
+    expect(fnBody).not.toContain('_link_or_copy "$gstack_dir" "$muse_gstack"');
   });
 
-  test('create_cursor_sidecar plants runtime assets without wiping generated SKILL.md', () => {
-    const fnStart = setupContent.indexOf('create_cursor_sidecar()');
-    const fnEnd = setupContent.indexOf('link_cursor_skill_dirs()', fnStart);
-    const fnBody = setupContent.slice(fnStart, fnEnd);
-    expect(fnBody).toContain('.cursor/skills/gstack');
-    expect(fnBody).toContain('bin');
-    expect(fnBody).toContain('browse/dist');
-    expect(fnBody).toContain('browse/bin');
-    expect(fnBody).toContain('ETHOS.md');
-    expect(fnBody).not.toContain('rm -rf');
-  });
-
-  test('link_cursor_skill_dirs skips the gstack runtime root directory', () => {
-    const fnStart = setupContent.indexOf('link_cursor_skill_dirs()');
-    const fnEnd = setupContent.indexOf('}', setupContent.indexOf('linked[@]', fnStart));
+  test('link_muse_skill_dirs skips the runtime root and preserves unowned directories', () => {
+    const fnStart = setupContent.indexOf('link_muse_skill_dirs()');
+    const fnEnd = setupContent.indexOf('\n}\n', fnStart);
     const fnBody = setupContent.slice(fnStart, fnEnd);
     expect(fnBody).toContain('[ "$skill_name" = "gstack" ] && continue');
-    // #2444-aware guard: Windows bypass, else only replace symlink-or-missing.
     expect(fnBody).toContain('[ "$IS_WINDOWS" -eq 1 ] || [ -L "$target" ] || [ ! -e "$target" ]');
-  });
-
-  // #2142 deleted existing ~/.cursor/skills/<name> dirs with `rm -rf "$target"`
-  // before relinking. That can wipe unowned Cursor skills. Only replace a
-  // symlink or a missing path; never the whole skills directory.
-  test('link_cursor_skill_dirs does not delete unowned Cursor skill directories', () => {
-    const fnStart = setupContent.indexOf('link_cursor_skill_dirs()');
-    const fnEnd = setupContent.indexOf('}', setupContent.indexOf('linked[@]', fnStart));
-    const fnBody = setupContent.slice(fnStart, fnEnd);
     expect(fnBody).not.toContain('rm -rf "$target"');
     expect(fnBody).not.toContain('rm -rf "$skills_dir"');
-    expect(setupContent).not.toContain('rm -rf "$CURSOR_SKILLS"');
   });
 
-  test('Cursor install links generated skills before planting the sidecar', () => {
-    const cursorInstall = setupContent.slice(
-      setupContent.indexOf('# 6d. Install for Cursor'),
+  test('Muse install links generated skills before activating the runtime root', () => {
+    const museInstall = setupContent.slice(
+      setupContent.indexOf('# 6h. Install for Muse'),
       setupContent.indexOf('# 7. Create .agents/ sidecar'),
     );
-    const linkCall = cursorInstall.indexOf('link_cursor_skill_dirs "$SOURCE_GSTACK_DIR"');
-    const sidecarCall = cursorInstall.indexOf('create_cursor_sidecar "$SOURCE_GSTACK_DIR"');
+    const linkCall = museInstall.indexOf('link_muse_skill_dirs "$SOURCE_GSTACK_DIR"');
+    const activateCall = museInstall.indexOf('_activate_runtime_root create_muse_runtime_root');
     expect(linkCall).toBeGreaterThan(-1);
-    expect(sidecarCall).toBeGreaterThan(-1);
-    expect(linkCall).toBeLessThan(sidecarCall);
-  });
-
-  test('setup installs OpenCode skills into a nested gstack runtime root', () => {
-    expect(setupContent).toContain('create_opencode_runtime_root');
-    expect(setupContent).toContain('.opencode/skills');
-    expect(setupContent).toContain('review/specialists');
-    expect(setupContent).toContain('qa/templates');
-    expect(setupContent).toContain('qa/references');
-    expect(setupContent).toContain('dx-hall-of-fame.md');
-    expect(setupContent).toContain('$opencode_gstack/lib');
+    expect(activateCall).toBeGreaterThan(linkCall);
   });
 
   test('create_agents_sidecar links runtime assets', () => {
@@ -3533,14 +3398,6 @@ describe('setup script validation', () => {
       expect(shared).toContain(f);
     }
     expect(shared).not.toMatch(/for d in [^;]*\breview(?:\s|;)/);
-  });
-
-  test('create_factory_runtime_root links shared lib modules beside bin', () => {
-    const fnStart = setupContent.indexOf('create_factory_runtime_root()');
-    const fnEnd = setupContent.indexOf('create_opencode_runtime_root()', fnStart);
-    const fnBody = setupContent.slice(fnStart, fnEnd);
-    expect(fnBody).toContain('$factory_gstack/bin');
-    expect(fnBody).toContain('$factory_gstack/lib');
   });
 
   test('direct Codex installs are migrated out of ~/.codex/skills/gstack', () => {
@@ -4247,7 +4104,7 @@ describe('plan-mode-info resolver (handshake-replacement)', () => {
     // gets the old handshake. Scan every candidate host tree in
     // the module-level out-dir render (--host all), which is always present —
     // so the check can no longer silently degrade to a console warning.
-    const hostDirs = ['.agents', '.openclaw', '.opencode', '.factory', '.hermes', '.kiro', '.cursor', '.slate'];
+    const hostDirs = ['.agents', '.openclaw', '.hermes', '.copilot', '.agy', '.gemini-cli', '.muse'];
     let checked = 0;
     for (const host of hostDirs) {
       const skillsRoot = path.join(EXTERNAL_OUT, host, 'skills');

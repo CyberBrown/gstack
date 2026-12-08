@@ -14,7 +14,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { accessSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ALL_HOST_CONFIGS } from '../hosts/index';
-import { cleanupFixtures, cleanupSeed, makeFixture, makeSource, put, registryRows, runSetup, setVersion, tree } from './helpers/install-fixture';
+import { cleanupFixtures, cleanupSeed, makeFixture, makeSource, registryRows, runSetup, setVersion, tree } from './helpers/install-fixture';
 import { expectTokens } from './helpers/prompt-structure';
 import { readSkillStartup, SHARED_PREAMBLE_FILE } from './helpers/skill-startup';
 
@@ -25,13 +25,10 @@ afterAll(cleanupSeed);
 const DISCOVERY: Record<string, string> = {
   claude: '.claude/skills',
   codex: '.codex/skills',
-  kiro: '.kiro/skills',
-  factory: '.factory/skills',
-  opencode: '.config/opencode/skills',
-  cursor: '.cursor/skills',
   copilot: '.copilot/skills',
   agy: '.gemini/antigravity-cli/skills',
   gemini: '.gemini/skills',
+  muse: '.config/muse/skills',
 };
 /** Every directory any host (or a shared agents layout) reads. */
 const ALL_DISCOVERY_DIRS = [...Object.values(DISCOVERY), '.agents/skills', '.hermes/skills'];
@@ -158,10 +155,6 @@ describe.skipIf(process.platform === 'win32')('host conformance kit', () => {
       expect(status.status).toBe(0);
       expect(status.stdout).toMatch(new RegExp(`\\b${host}\\s+${ALL_HOST_CONFIGS.find(c => c.name === host)!.tier}\\s+global\\s+current`));
 
-      // C5 (#2651): OpenCode's builtin /review shadows the review skill, so
-      // /gstack-review loads it by the name the skill tool knows.
-      if (host === 'opencode') expect(readFileSync(join(f.home, '.config/opencode/commands/gstack-review.md'), 'utf8')).toContain('Load the `review` skill with the skill tool');
-
       // INV-3 install-level checks (C2, C3, ENG-1, ENG-14).
       if (host !== 'claude') {
         const runtimeRoot = rows[0][4];
@@ -198,25 +191,6 @@ describe.skipIf(process.platform === 'win32')('host conformance kit', () => {
       }
     }, 90_000);
   }
-
-  test('opencode: every skill gets a managed /gstack-* command on the build agent; user commands survive (#2629)', () => {
-    const f = makeFixture();
-    const src = makeSource(f, join(f.dir, 'gstack'));
-    const commands = join(f.home, '.config/opencode/commands');
-    put(join(commands, 'gstack-review.md'), 'my own review command\n');
-    put(join(commands, 'gstack-retired.md'), '---\n---\n<!-- gstack-managed command (./setup --host opencode): edits are overwritten -->\nold\n');
-    expect(runSetup(f, join(src, 'setup'), ['--host', 'opencode']).status).toBe(0);
-    const ship = readFileSync(join(commands, 'gstack-ship.md'), 'utf8');
-    expect(ship).toMatch(/^---\ndescription: "[^"]+"\nagent: build\nsubtask: false\n---\n/);
-    // The skill tool loads by frontmatter name, not directory name (#2651).
-    expectTokens(ship, ['`gstack-ship`'], 'ship');
-    expect(ship).toContain('$ARGUMENTS');
-    expect(readFileSync(join(commands, 'gstack-review.md'), 'utf8')).toBe('my own review command\n');
-    expect(existsSync(join(commands, 'gstack-retired.md'))).toBe(false);
-    const un = Bun.spawnSync(['bash', join(src, 'bin/gstack-uninstall'), '--force', '--keep-state'], { cwd: f.home, env: f.env, timeout: 30_000 });
-    expect(un.exitCode).toBe(0);
-    expect(readdirSync(commands)).toEqual(['gstack-review.md']);
-  }, 60_000);
 
   test.each(instructionOnly)('%s (instruction-only): truthful instructions, nothing written', (host) => {
     const f = makeFixture();

@@ -32,8 +32,8 @@ Usage: ./setup [options]
 Options:
   --host <name>     Install for one host. Default: claude. Hosts by tier:
                       full:             claude, codex
-                      experimental:     kiro, factory, opencode, cursor, copilot, agy, gemini, openclaw, hermes
-                      instruction-only: slate, gbrain
+                      experimental:     copilot, agy, gemini, muse, openclaw, hermes
+                      instruction-only: gbrain
                       auto:             every installed agent that setup detects
                     An explicit --host never changes another host's install.
   --global          Allow this checkout to replace an existing global install
@@ -291,7 +291,7 @@ _setup_unknown_option() {
 }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --host) [ -z "$2" ] && echo "Missing value for --host (expected claude, codex, kiro, factory, opencode, cursor, copilot, agy, gemini, slate, openclaw, hermes, gbrain, or auto)" >&2 && exit 1; HOST="$2"; HOST_FLAG_SET=1; shift 2 ;;
+    --host) [ -z "$2" ] && echo "Missing value for --host (expected claude, codex, copilot, agy, gemini, muse, openclaw, hermes, gbrain, or auto)" >&2 && exit 1; HOST="$2"; HOST_FLAG_SET=1; shift 2 ;;
     --host=*) HOST="${1#--host=}"; HOST_FLAG_SET=1; shift ;;
     --model) [ -z "$2" ] && echo "Missing value for --model" >&2 && exit 1; MODEL_OVERRIDE="$2"; MODEL_OVERRIDE_SET=1; shift 2 ;;
     --model=*) MODEL_OVERRIDE="${1#--model=}"; MODEL_OVERRIDE_SET=1; shift ;;
@@ -346,18 +346,7 @@ done
 [ "$HOST" = "antigravity" ] && HOST="agy"  # Antigravity CLI is named after its binary
 [ "$HOST" = "gemini-cli" ] && HOST="gemini"
 case "$HOST" in
-  claude|codex|kiro|factory|opencode|cursor|copilot|agy|gemini|openclaw|hermes|auto) ;;
-  slate)
-    [ "$INIT_NOTES_SET" -eq 1 ] && { echo "--init-notes cannot be combined with informational-only --host slate; run ./setup --init-notes <dir> directly — nothing was installed or changed." >&2; exit 1; }
-    echo ""
-    echo "Slate is not yet a first-class install target (docs/designs/SLATE_HOST.md —"
-    echo "blocked on the host-config refactor). Slate discovers skills from"
-    echo ".claude/skills as a compatibility fallback, so a Slate user is served by"
-    echo "the Claude install today:"
-    echo ""
-    echo "  ./setup --host claude"
-    echo ""
-    exit 0 ;;
+  claude|codex|copilot|agy|gemini|muse|openclaw|hermes|auto) ;;
   gbrain)
     [ "$INIT_NOTES_SET" -eq 1 ] && { echo "--init-notes cannot be combined with informational-only --host gbrain; run ./setup --init-notes <dir> directly — nothing was installed or changed." >&2; exit 1; }
     echo ""
@@ -373,7 +362,7 @@ case "$HOST" in
     echo ""
     exit 0 ;;
   *)
-    echo "Unknown --host value: $HOST — nothing was installed or changed. Expected one of: claude (default), codex, kiro, factory, opencode, cursor, copilot, agy (alias antigravity), gemini (alias gemini-cli), slate, openclaw, hermes, gbrain, or auto. Tiers: ./setup --help" >&2; exit 1 ;;
+    echo "Unknown --host value: $HOST — nothing was installed or changed. Expected one of: claude (default), codex, copilot, agy (alias antigravity), gemini (alias gemini-cli), muse, openclaw, hermes, gbrain, or auto. Tiers: ./setup --help" >&2; exit 1 ;;
 esac
 
 if [ "$INIT_NOTES_SET" -eq 1 ]; then
@@ -1036,7 +1025,7 @@ SETUP_VERSION="$(cat "$SOURCE_GSTACK_DIR/VERSION" 2>/dev/null || echo unknown)"
 
 # _runtime_root_refused HOST ROOT — setup never replaces or removes a host
 # runtime root that is, or contains, the checkout it runs from (#3084: the
-# Cursor arm's swap deleted a checkout at ~/.cursor/skills/gstack). Prints the
+# A host arm's swap could otherwise delete the running checkout). Prints the
 # refusal with the commands that move the checkout out, records it for the
 # install summary, and returns 0; returns 1 when ROOT is safe to replace (a
 # symlinked ROOT is: only the link goes).
@@ -1396,19 +1385,14 @@ INSTALL_SKILLS_DIR="$(dirname "$INSTALL_GSTACK_DIR")"
 BROWSE_BIN="$SOURCE_GSTACK_DIR/browse/dist/browse"
 CODEX_SKILLS="${CODEX_HOME:-$HOME/.codex}/skills"
 CODEX_GSTACK="$CODEX_SKILLS/gstack"
-FACTORY_SKILLS="$HOME/.factory/skills"
-FACTORY_GSTACK="$FACTORY_SKILLS/gstack"
-OPENCODE_SKILLS="$HOME/.config/opencode/skills"
-OPENCODE_GSTACK="$OPENCODE_SKILLS/gstack"
-CURSOR_SKILLS="$HOME/.cursor/skills"
-CURSOR_GSTACK="$CURSOR_SKILLS/gstack"
-KIRO_SKILLS="$HOME/.kiro/skills"
 COPILOT_SKILLS="$HOME/.copilot/skills"
 COPILOT_GSTACK="$COPILOT_SKILLS/gstack"
 AGY_SKILLS="$HOME/.gemini/antigravity-cli/skills"
 AGY_GSTACK="$AGY_SKILLS/gstack"
 GEMINI_SKILLS="$HOME/.gemini/skills"
 GEMINI_GSTACK="$GEMINI_SKILLS/gstack"
+MUSE_SKILLS="$HOME/.config/muse/skills"
+MUSE_GSTACK="$MUSE_SKILLS/gstack"
 
 SKILLS_BASENAME="$(basename "$INSTALL_SKILLS_DIR")"
 SKILLS_PARENT_BASENAME="$(basename "$(dirname "$INSTALL_SKILLS_DIR")")"
@@ -1832,9 +1816,9 @@ _write_owned_marker() {
 
 # ─── Ownership gates for the Windows refresh bypass (#2444 → #2142) ─────────
 # On Windows a refresh means rm -rf + re-copy (_link_or_copy). The host
-# skills dirs are SHARED namespaces (~/.codex/skills, ~/.factory/skills,
-# ~/.cursor/skills, ...), so a gstack* glob name can collide with a user's
-# OWN real directory (e.g. ~/.cursor/skills/gstack-notes) — deleting it on
+# skills dirs are SHARED namespaces (~/.codex/skills, ~/.copilot/skills, ...),
+# so a gstack* glob name can collide with a user's OWN real directory
+# (e.g. ~/.copilot/skills/gstack-notes) — deleting it on
 # every ./setup re-run is silent data loss. Mirror of bin/gstack-uninstall's
 # provenance gate (#2563): an existing REAL skill dir may only be replaced
 # when its SKILL.md carries the generated banner. Missing targets and
@@ -1849,7 +1833,7 @@ _owned_for_windows_refresh() {
 }
 
 # ─── Helper: prune renders of skills whose source is gone ────────────────────
-# gen-skill-docs prunes its own render tree (.agents/.factory/.opencode/.cursor
+# gen-skill-docs prunes its own render tree (.agents/.copilot/.muse
 # skills) at the end of every run; this helper covers what the generator cannot
 # reach: the HOST skills dirs that link to or copy those renders, and a render
 # tree left behind by an older generator. Candidates are gstack-* entries in the
@@ -2298,24 +2282,14 @@ fi
 # For auto: detect which agents are installed
 INSTALL_CLAUDE=0
 INSTALL_CODEX=0
-INSTALL_KIRO=0
-INSTALL_FACTORY=0
-INSTALL_OPENCODE=0
-INSTALL_CURSOR=0
 INSTALL_COPILOT=0
 INSTALL_AGY=0
 INSTALL_GEMINI=0
+INSTALL_MUSE=0
 INSTALL_HARNESS=""
 if [ "$HOST" = "auto" ]; then
   command -v claude >/dev/null 2>&1 && INSTALL_CLAUDE=1
   command -v codex >/dev/null 2>&1 && INSTALL_CODEX=1
-  command -v kiro-cli >/dev/null 2>&1 && INSTALL_KIRO=1
-  command -v droid >/dev/null 2>&1 && INSTALL_FACTORY=1
-  command -v opencode >/dev/null 2>&1 && INSTALL_OPENCODE=1
-  # Cursor's `cursor` CLI shim isn't always on PATH; ~/.cursor is the
-  # reliable footprint of an installed Cursor IDE.
-  command -v cursor >/dev/null 2>&1 && INSTALL_CURSOR=1
-  [ -d "$HOME/.cursor" ] && INSTALL_CURSOR=1
   command -v copilot >/dev/null 2>&1 && INSTALL_COPILOT=1
   # agy's installer puts the binary in ~/.local/bin, which may not be on PATH;
   # ~/.gemini/antigravity-cli is agy's own config dir. A bare ~/.gemini is
@@ -2324,37 +2298,32 @@ if [ "$HOST" = "auto" ]; then
   [ -d "$HOME/.gemini/antigravity-cli" ] && INSTALL_AGY=1
   # ~/.gemini also holds Antigravity's config, so only the binary selects Gemini CLI.
   command -v gemini >/dev/null 2>&1 && INSTALL_GEMINI=1
+  command -v muse >/dev/null 2>&1 && INSTALL_MUSE=1
   # If none found, default to claude
-  if [ "$INSTALL_CLAUDE" -eq 0 ] && [ "$INSTALL_CODEX" -eq 0 ] && [ "$INSTALL_KIRO" -eq 0 ] && [ "$INSTALL_FACTORY" -eq 0 ] && [ "$INSTALL_OPENCODE" -eq 0 ] && [ "$INSTALL_CURSOR" -eq 0 ] && [ "$INSTALL_COPILOT" -eq 0 ] && [ "$INSTALL_AGY" -eq 0 ] && [ "$INSTALL_GEMINI" -eq 0 ]; then
+  if [ "$INSTALL_CLAUDE" -eq 0 ] && [ "$INSTALL_CODEX" -eq 0 ] && [ "$INSTALL_COPILOT" -eq 0 ] && [ "$INSTALL_AGY" -eq 0 ] && [ "$INSTALL_GEMINI" -eq 0 ] && [ "$INSTALL_MUSE" -eq 0 ]; then
     INSTALL_CLAUDE=1
   fi
 elif [ "$HOST" = "claude" ]; then
   INSTALL_CLAUDE=1
 elif [ "$HOST" = "codex" ]; then
   INSTALL_CODEX=1
-elif [ "$HOST" = "kiro" ]; then
-  INSTALL_KIRO=1
-elif [ "$HOST" = "factory" ]; then
-  INSTALL_FACTORY=1
-elif [ "$HOST" = "opencode" ]; then
-  INSTALL_OPENCODE=1
-elif [ "$HOST" = "cursor" ]; then
-  INSTALL_CURSOR=1
 elif [ "$HOST" = "copilot" ]; then
   INSTALL_COPILOT=1
 elif [ "$HOST" = "agy" ]; then
   INSTALL_AGY=1
 elif [ "$HOST" = "gemini" ]; then
   INSTALL_GEMINI=1
+elif [ "$HOST" = "muse" ]; then
+  INSTALL_MUSE=1
 elif [ "$HOST" = "openclaw" ] || [ "$HOST" = "hermes" ]; then
   INSTALL_HARNESS="$HOST"
 fi
 
 # A host that passes --host validation but sets no INSTALL_* flag would
-# silently configure nothing and exit 0 (the #2361 slate failure class).
+# silently configure nothing and exit 0 (the #2361 failure class).
 # Fail loudly if a future host lands in the accept-list without a dispatch arm.
-if [ "$HOST" != "auto" ] && [ -z "$INSTALL_HARNESS" ] && [ "$INSTALL_CLAUDE" -eq 0 ] && [ "$INSTALL_CODEX" -eq 0 ] && [ "$INSTALL_KIRO" -eq 0 ] && [ "$INSTALL_FACTORY" -eq 0 ] && [ "$INSTALL_OPENCODE" -eq 0 ] && [ "$INSTALL_CURSOR" -eq 0 ] && [ "$INSTALL_COPILOT" -eq 0 ] && [ "$INSTALL_AGY" -eq 0 ] && [ "$INSTALL_GEMINI" -eq 0 ]; then
-  echo "Error: no install arm exists for host '$HOST' — it passed --host validation but sets no INSTALL_* flag, so setup would configure nothing and exit 0. This is a setup bug. Valid install targets: claude, codex, kiro, factory, opencode, cursor, copilot, agy, gemini, openclaw, hermes (informational: slate, gbrain)." >&2
+if [ "$HOST" != "auto" ] && [ -z "$INSTALL_HARNESS" ] && [ "$INSTALL_CLAUDE" -eq 0 ] && [ "$INSTALL_CODEX" -eq 0 ] && [ "$INSTALL_COPILOT" -eq 0 ] && [ "$INSTALL_AGY" -eq 0 ] && [ "$INSTALL_GEMINI" -eq 0 ] && [ "$INSTALL_MUSE" -eq 0 ]; then
+  echo "Error: no install arm exists for host '$HOST' — it passed --host validation but sets no INSTALL_* flag, so setup would configure nothing and exit 0. This is a setup bug. Valid install targets: claude, codex, copilot, agy, gemini, muse, openclaw, hermes (informational: gbrain)." >&2
   exit 1
 fi
 
@@ -2379,11 +2348,9 @@ if [ "$CLAUDE_MODEL_SET" -eq 1 ] && [ "$INSTALL_CLAUDE" -eq 0 ]; then
   exit 1
 fi
 # Before anything is written: refuse a host whose runtime root is, or
-# contains, this checkout (#3084). _activate_runtime_root checks again; Kiro
-# writes into its root in place, so it is refused here too.
-for _rr in "$INSTALL_KIRO kiro $KIRO_SKILLS/gstack" "$INSTALL_FACTORY factory $FACTORY_GSTACK" "$INSTALL_OPENCODE opencode $OPENCODE_GSTACK" \
-  "$INSTALL_CURSOR cursor $CURSOR_GSTACK" "$INSTALL_COPILOT copilot $COPILOT_GSTACK" "$INSTALL_AGY agy $AGY_GSTACK" \
-  "$INSTALL_GEMINI gemini $GEMINI_GSTACK"; do
+# contains, this checkout (#3084). _activate_runtime_root checks again.
+for _rr in "$INSTALL_COPILOT copilot $COPILOT_GSTACK" "$INSTALL_AGY agy $AGY_GSTACK" \
+  "$INSTALL_GEMINI gemini $GEMINI_GSTACK" "$INSTALL_MUSE muse $MUSE_GSTACK"; do
   [ "${_rr%% *}" -eq 1 ] || continue
   _rr=${_rr#* }
   _runtime_root_refused "${_rr%% *}" "${_rr#* }" && exit 1
@@ -2803,13 +2770,10 @@ gstack_render_hosts_seed "$SOURCE_GSTACK_DIR"
 _RENDER_HOSTS_SELECTED=""
 [ "$INSTALL_CLAUDE" -eq 1 ] && _RENDER_HOSTS_SELECTED="$_RENDER_HOSTS_SELECTED claude"
 [ "$INSTALL_CODEX" -eq 1 ] && _RENDER_HOSTS_SELECTED="$_RENDER_HOSTS_SELECTED codex"
-[ "$INSTALL_KIRO" -eq 1 ] && _RENDER_HOSTS_SELECTED="$_RENDER_HOSTS_SELECTED kiro"
-[ "$INSTALL_FACTORY" -eq 1 ] && _RENDER_HOSTS_SELECTED="$_RENDER_HOSTS_SELECTED factory"
-[ "$INSTALL_OPENCODE" -eq 1 ] && _RENDER_HOSTS_SELECTED="$_RENDER_HOSTS_SELECTED opencode"
-[ "$INSTALL_CURSOR" -eq 1 ] && _RENDER_HOSTS_SELECTED="$_RENDER_HOSTS_SELECTED cursor"
 [ "$INSTALL_COPILOT" -eq 1 ] && _RENDER_HOSTS_SELECTED="$_RENDER_HOSTS_SELECTED copilot"
 [ "$INSTALL_AGY" -eq 1 ] && _RENDER_HOSTS_SELECTED="$_RENDER_HOSTS_SELECTED agy"
 [ "$INSTALL_GEMINI" -eq 1 ] && _RENDER_HOSTS_SELECTED="$_RENDER_HOSTS_SELECTED gemini"
+[ "$INSTALL_MUSE" -eq 1 ] && _RENDER_HOSTS_SELECTED="$_RENDER_HOSTS_SELECTED muse"
 # shellcheck disable=SC2086 # the host list splits on purpose
 if ! gstack_render_hosts_add "$SOURCE_GSTACK_DIR" $_RENDER_HOSTS_SELECTED; then
   echo "  warning: could not write $(gstack_render_hosts_file "$SOURCE_GSTACK_DIR"); this build renders every host and nothing is pruned" >&2
@@ -2984,36 +2948,6 @@ fi
 
 # 1c-1g: a build (NEEDS_BUILD=1) already rendered these hosts, but without
 # --plan-mode=off, so plan_mode_preamble=off renders them again.
-# 1c. Generate .factory/ Factory Droid skill docs
-if [ "$INSTALL_FACTORY" -eq 1 ] && { { [ "$NEEDS_BUILD" -eq 0 ] || [ -n "$_PLAN_MODE_ARG" ]; } || [ -n "$_OP_LEARN_ARG" ]; }; then
-  log "Generating .factory/ skill docs..."
-  (
-    cd "$SOURCE_GSTACK_DIR"
-    install_runtime_deps
-    bun_cmd run gen:skill-docs --host factory ${_DISABLED_CSV:+"--disabled-skills=$_DISABLED_CSV"} ${_PLAN_MODE_ARG:+"$_PLAN_MODE_ARG"} ${_OP_LEARN_ARG:+"$_OP_LEARN_ARG"}
-  )
-fi
-
-# 1d. Generate .opencode/ OpenCode skill docs
-if [ "$INSTALL_OPENCODE" -eq 1 ] && { { [ "$NEEDS_BUILD" -eq 0 ] || [ -n "$_PLAN_MODE_ARG" ]; } || [ -n "$_OP_LEARN_ARG" ]; }; then
-  log "Generating .opencode/ skill docs..."
-  (
-    cd "$SOURCE_GSTACK_DIR"
-    install_runtime_deps
-    bun_cmd run gen:skill-docs --host opencode ${_DISABLED_CSV:+"--disabled-skills=$_DISABLED_CSV"} ${_PLAN_MODE_ARG:+"$_PLAN_MODE_ARG"} ${_OP_LEARN_ARG:+"$_OP_LEARN_ARG"}
-  )
-fi
-
-# 1e. Generate .cursor/ Cursor skill docs
-if [ "$INSTALL_CURSOR" -eq 1 ] && { { [ "$NEEDS_BUILD" -eq 0 ] || [ -n "$_PLAN_MODE_ARG" ]; } || [ -n "$_OP_LEARN_ARG" ]; }; then
-  log "Generating .cursor/ skill docs..."
-  (
-    cd "$SOURCE_GSTACK_DIR"
-    install_runtime_deps
-    bun_cmd run gen:skill-docs --host cursor ${_DISABLED_CSV:+"--disabled-skills=$_DISABLED_CSV"} ${_PLAN_MODE_ARG:+"$_PLAN_MODE_ARG"} ${_OP_LEARN_ARG:+"$_OP_LEARN_ARG"}
-  )
-fi
-
 # 1f. Generate .copilot/ GitHub Copilot skill docs
 if [ "$INSTALL_COPILOT" -eq 1 ] && { { [ "$NEEDS_BUILD" -eq 0 ] || [ -n "$_PLAN_MODE_ARG" ]; } || [ -n "$_OP_LEARN_ARG" ]; }; then
   log "Generating .copilot/ skill docs..."
@@ -3041,6 +2975,16 @@ if [ "$INSTALL_GEMINI" -eq 1 ] && { { [ "$NEEDS_BUILD" -eq 0 ] || [ -n "$_PLAN_M
     cd "$SOURCE_GSTACK_DIR"
     install_runtime_deps
     bun_cmd run gen:skill-docs --host gemini ${_DISABLED_CSV:+"--disabled-skills=$_DISABLED_CSV"} ${_PLAN_MODE_ARG:+"$_PLAN_MODE_ARG"} ${_OP_LEARN_ARG:+"$_OP_LEARN_ARG"}
+  )
+fi
+
+# 1i. Generate .muse/ Muse Code skill docs
+if [ "$INSTALL_MUSE" -eq 1 ] && { { [ "$NEEDS_BUILD" -eq 0 ] || [ -n "$_PLAN_MODE_ARG" ]; } || [ -n "$_OP_LEARN_ARG" ]; }; then
+  log "Generating .muse/ skill docs..."
+  (
+    cd "$SOURCE_GSTACK_DIR"
+    install_runtime_deps
+    bun_cmd run gen:skill-docs --host muse ${_DISABLED_CSV:+"--disabled-skills=$_DISABLED_CSV"} ${_PLAN_MODE_ARG:+"$_PLAN_MODE_ARG"} ${_OP_LEARN_ARG:+"$_OP_LEARN_ARG"} ${_OP_LEARN_ARG:+"$_OP_LEARN_ARG"}
   )
 fi
 
@@ -3286,7 +3230,7 @@ fi
 #   - *.tmpl         generator sources; the generated file is the asset
 #   - hidden files   excluded by the glob (no dotglob)
 # Shared so any flattened-skill installer can reuse it (the Claude path is
-# the first consumer; codex/factory/opencode install from generated trees).
+# the first consumer; external hosts install from generated trees).
 _link_skill_runtime_assets() {
   local src_dir="$1"
   local dst_dir="$2"
@@ -3923,345 +3867,19 @@ create_codex_runtime_root() {
   fi
 }
 
-create_factory_runtime_root() {
-  local gstack_dir="$1"
-  local factory_gstack="$2"
-  local factory_dir="$gstack_dir/.factory/skills"
 
-  if [ -L "$factory_gstack" ]; then
-    rm -f "$factory_gstack"
-  elif [ -d "$factory_gstack" ] && [ "$factory_gstack" != "$gstack_dir" ]; then
-    rm -rf "$factory_gstack"
-  fi
 
-  mkdir -p "$factory_gstack" "$factory_gstack/browse" "$factory_gstack/gstack-upgrade" "$factory_gstack/review"
 
-  if [ -f "$factory_dir/gstack/SKILL.md" ]; then
-    _copy_skill_md "$factory_dir/gstack/SKILL.md" "$factory_gstack/SKILL.md"
-  fi
-  if [ -d "$gstack_dir/bin" ]; then
-    _link_or_copy "$gstack_dir/bin" "$factory_gstack/bin"
-  fi
-  if [ -d "$gstack_dir/lib" ]; then
-    _link_or_copy "$gstack_dir/lib" "$factory_gstack/lib"
-  fi
-  if [ -d "$gstack_dir/browse/dist" ]; then
-    _link_or_copy "$gstack_dir/browse/dist" "$factory_gstack/browse/dist"
-  fi
-  if [ -d "$gstack_dir/browse/bin" ]; then
-    _link_or_copy "$gstack_dir/browse/bin" "$factory_gstack/browse/bin"
-  fi
-  _link_runtime_dists "$gstack_dir" "$factory_gstack"
-  if [ -f "$factory_dir/gstack-upgrade/SKILL.md" ]; then
-    _copy_skill_md "$factory_dir/gstack-upgrade/SKILL.md" "$factory_gstack/gstack-upgrade/SKILL.md"
-  fi
-  _copy_runtime_skill_refs "$factory_dir" "$factory_gstack"
-  if [ -f "$gstack_dir/ETHOS.md" ]; then
-    _link_or_copy "$gstack_dir/ETHOS.md" "$factory_gstack/ETHOS.md"
-  fi
-  _pf="$factory_dir/gstack/references/preamble-full.md"; [ -f "$_pf" ] || _pf="$gstack_dir/references/preamble-full.md"
-  if [ -f "$_pf" ]; then mkdir -p "$factory_gstack/references"; _link_or_copy "$_pf" "$factory_gstack/references/preamble-full.md"; fi
-  # supabase/config.sh — required by gstack-telemetry-sync to resolve GSTACK_SUPABASE_URL
-  if [ -f "$gstack_dir/supabase/config.sh" ]; then
-    mkdir -p "$factory_gstack/supabase"
-    _link_or_copy "$gstack_dir/supabase/config.sh" "$factory_gstack/supabase/config.sh"
-  fi
-}
 
-create_opencode_runtime_root() {
-  local gstack_dir="$1"
-  local opencode_gstack="$2"
-  local opencode_dir="$gstack_dir/.opencode/skills"
-
-  if [ -L "$opencode_gstack" ]; then
-    rm -f "$opencode_gstack"
-  elif [ -d "$opencode_gstack" ] && [ "$opencode_gstack" != "$gstack_dir" ]; then
-    rm -rf "$opencode_gstack"
-  fi
-
-  mkdir -p "$opencode_gstack" "$opencode_gstack/browse" "$opencode_gstack/gstack-upgrade" "$opencode_gstack/review" "$opencode_gstack/qa"
-
-  if [ -f "$opencode_dir/gstack/SKILL.md" ]; then
-    _copy_skill_md "$opencode_dir/gstack/SKILL.md" "$opencode_gstack/SKILL.md"
-  fi
-  if [ -d "$gstack_dir/bin" ]; then
-    _link_or_copy "$gstack_dir/bin" "$opencode_gstack/bin"
-  fi
-  if [ -d "$gstack_dir/lib" ]; then
-    _link_or_copy "$gstack_dir/lib" "$opencode_gstack/lib"
-  fi
-  if [ -d "$gstack_dir/browse/dist" ]; then
-    _link_or_copy "$gstack_dir/browse/dist" "$opencode_gstack/browse/dist"
-  fi
-  if [ -d "$gstack_dir/browse/bin" ]; then
-    _link_or_copy "$gstack_dir/browse/bin" "$opencode_gstack/browse/bin"
-  fi
-  _link_runtime_dists "$gstack_dir" "$opencode_gstack"
-  if [ -f "$opencode_dir/gstack-upgrade/SKILL.md" ]; then
-    _copy_skill_md "$opencode_dir/gstack-upgrade/SKILL.md" "$opencode_gstack/gstack-upgrade/SKILL.md"
-  fi
-  _copy_runtime_skill_refs "$opencode_dir" "$opencode_gstack"
-  if [ -d "$gstack_dir/qa/templates" ]; then
-    _link_or_copy "$gstack_dir/qa/templates" "$opencode_gstack/qa/templates"
-  fi
-  if [ -d "$gstack_dir/qa/references" ]; then
-    _link_or_copy "$gstack_dir/qa/references" "$opencode_gstack/qa/references"
-  fi
-  if [ -f "$gstack_dir/ETHOS.md" ]; then
-    _link_or_copy "$gstack_dir/ETHOS.md" "$opencode_gstack/ETHOS.md"
-  fi
-  _pf="$opencode_dir/gstack/references/preamble-full.md"; [ -f "$_pf" ] || _pf="$gstack_dir/references/preamble-full.md"
-  if [ -f "$_pf" ]; then mkdir -p "$opencode_gstack/references"; _link_or_copy "$_pf" "$opencode_gstack/references/preamble-full.md"; fi
-  # supabase/config.sh — required by gstack-telemetry-sync to resolve GSTACK_SUPABASE_URL
-  if [ -f "$gstack_dir/supabase/config.sh" ]; then
-    mkdir -p "$opencode_gstack/supabase"
-    _link_or_copy "$gstack_dir/supabase/config.sh" "$opencode_gstack/supabase/config.sh"
-  fi
-}
-
-link_factory_skill_dirs() {
-  local gstack_dir="$1"
-  local skills_dir="$2"
-  local factory_dir="$gstack_dir/.factory/skills"
-  local linked=()
-
-  if [ ! -d "$factory_dir" ]; then
-    echo "  Generating .factory/ skill docs..."
-    ( cd "$gstack_dir" && bun_cmd run gen:skill-docs --host factory ${_DISABLED_CSV:+"--disabled-skills=$_DISABLED_CSV"} ${_PLAN_MODE_ARG:+"$_PLAN_MODE_ARG"} ${_OP_LEARN_ARG:+"$_OP_LEARN_ARG"} )
-  fi
-
-  if [ ! -d "$factory_dir" ]; then
-    echo "  warning: .factory/skills/ generation failed — run 'bun run gen:skill-docs --host factory' manually" >&2
-    return 1
-  fi
-
-  for skill_dir in "$factory_dir"/gstack*/; do
-    if [ -f "$skill_dir/SKILL.md" ]; then
-      skill_name="$(basename "$skill_dir")"
-      case "${_DISABLED_SKILLS:- }" in *" ${skill_name#gstack-} "*) _remove_disabled_host_entry "$skills_dir/$skill_name"; continue ;; esac
-      if [ -n "${GSTACK_ENABLED_SKILLS:-}" ] && ! gstack_skill_is_enabled "$skill_name"; then _prune_host_skill_entry "$skills_dir/$skill_name" "$gstack_dir" "$skill_dir/SKILL.md"; continue; fi
-      [ "$skill_name" = "gstack" ] && continue
-      target="$skills_dir/$skill_name"
-      # #2444: on Windows the installed target is a REAL directory copy, so
-      # the symlink-or-missing guard skipped every re-run and SKILL.md never
-      # refreshed after `git pull`. IS_WINDOWS bypasses the guard —
-      # _link_or_copy rm -rf's the destination first, refreshing the copy.
-      # #2142: a real dir may only be replaced when it is provably ours
-      # (_owned_for_windows_refresh), never a user's own colliding dir.
-      if [ "$IS_WINDOWS" -eq 1 ] || [ -L "$target" ] || [ ! -e "$target" ]; then
-        if _owned_for_windows_refresh "$target"; then
-          _link_or_copy "$skill_dir" "$target"
-          linked+=("$skill_name")
-        else
-          echo "  left in place (existing dir not gstack-managed — no generated banner): $target" >&2
-        fi
-      fi
-    fi
-  done
-  if [ ${#linked[@]} -gt 0 ]; then
-    echo "  linked skills: ${linked[*]}"
-  fi
-}
-
-link_opencode_skill_dirs() {
-  local gstack_dir="$1"
-  local skills_dir="$2"
-  local opencode_dir="$gstack_dir/.opencode/skills"
-  local linked=()
-
-  if [ ! -d "$opencode_dir" ]; then
-    echo "  Generating .opencode/ skill docs..."
-    ( cd "$gstack_dir" && bun_cmd run gen:skill-docs --host opencode ${_DISABLED_CSV:+"--disabled-skills=$_DISABLED_CSV"} ${_PLAN_MODE_ARG:+"$_PLAN_MODE_ARG"} ${_OP_LEARN_ARG:+"$_OP_LEARN_ARG"} )
-  fi
-
-  if [ ! -d "$opencode_dir" ]; then
-    echo "  warning: .opencode/skills/ generation failed — run 'bun run gen:skill-docs --host opencode' manually" >&2
-    return 1
-  fi
-
-  for skill_dir in "$opencode_dir"/gstack*/; do
-    if [ -f "$skill_dir/SKILL.md" ]; then
-      skill_name="$(basename "$skill_dir")"
-      case "${_DISABLED_SKILLS:- }" in *" ${skill_name#gstack-} "*) _remove_disabled_host_entry "$skills_dir/$skill_name"; continue ;; esac
-      if [ -n "${GSTACK_ENABLED_SKILLS:-}" ] && ! gstack_skill_is_enabled "$skill_name"; then _prune_host_skill_entry "$skills_dir/$skill_name" "$gstack_dir" "$skill_dir/SKILL.md"; continue; fi
-      [ "$skill_name" = "gstack" ] && continue
-      target="$skills_dir/$skill_name"
-      # #2444: on Windows the installed target is a REAL directory copy, so
-      # the symlink-or-missing guard skipped every re-run and SKILL.md never
-      # refreshed after `git pull`. IS_WINDOWS bypasses the guard —
-      # _link_or_copy rm -rf's the destination first, refreshing the copy.
-      # #2142: a real dir may only be replaced when it is provably ours
-      # (_owned_for_windows_refresh), never a user's own colliding dir.
-      if [ "$IS_WINDOWS" -eq 1 ] || [ -L "$target" ] || [ ! -e "$target" ]; then
-        if _owned_for_windows_refresh "$target"; then
-          _link_or_copy "$skill_dir" "$target"
-          linked+=("$skill_name")
-        else
-          echo "  left in place (existing dir not gstack-managed — no generated banner): $target" >&2
-        fi
-      fi
-    fi
-  done
-  if [ ${#linked[@]} -gt 0 ]; then
-    echo "  linked skills: ${linked[*]}"
-  fi
-}
-
-# ─── Helper: create a minimal ~/.cursor/skills/gstack runtime root ──────────
-# Cursor scans ~/.cursor/skills. Same shape as the Codex/Factory/OpenCode
+# ─── Helper: create a minimal external-host runtime root ───────────────────
+# External hosts scan their own skills directories. Same shape as Codex
 # runtime roots: root SKILL.md from the generated tree + runtime assets only.
 # Contributed by @szsunyuan (PR #2547), re-derived onto the current installers.
-create_cursor_runtime_root() {
-  local gstack_dir="$1"
-  local cursor_gstack="$2"
-  local cursor_dir="$gstack_dir/.cursor/skills"
-  local generated_root="$cursor_dir/gstack"
-
-  if [ -L "$cursor_gstack" ]; then
-    rm -f "$cursor_gstack"
-  elif _sidecar_root_user_owned "$cursor_gstack"; then
-    # #2142: a hand-written skill squatting on the canonical name is the
-    # user's — never wipe it to make room for the runtime root.
-    echo "  left in place (existing dir not gstack-managed — no generated banner): $cursor_gstack" >&2
-    return 0
-  elif [ -d "$cursor_gstack" ] && [ "$cursor_gstack" != "$gstack_dir" ] && [ "$cursor_gstack" != "$generated_root" ]; then
-    rm -rf "$cursor_gstack"
-  fi
-
-  mkdir -p "$cursor_gstack" "$cursor_gstack/browse" "$cursor_gstack/gstack-upgrade" "$cursor_gstack/review"
-
-  if [ -f "$cursor_dir/gstack/SKILL.md" ]; then
-    _copy_skill_md "$cursor_dir/gstack/SKILL.md" "$cursor_gstack/SKILL.md"
-  fi
-  # bin scripts import shared modules via ../lib — bin and lib travel together.
-  if [ -d "$gstack_dir/bin" ]; then
-    _link_or_copy "$gstack_dir/bin" "$cursor_gstack/bin"
-  fi
-  if [ -d "$gstack_dir/lib" ]; then
-    _link_or_copy "$gstack_dir/lib" "$cursor_gstack/lib"
-  fi
-  if [ -d "$gstack_dir/browse/dist" ]; then
-    _link_or_copy "$gstack_dir/browse/dist" "$cursor_gstack/browse/dist"
-  fi
-  if [ -d "$gstack_dir/browse/bin" ]; then
-    _link_or_copy "$gstack_dir/browse/bin" "$cursor_gstack/browse/bin"
-  fi
-  _link_runtime_dists "$gstack_dir" "$cursor_gstack"
-  if [ -f "$cursor_dir/gstack-upgrade/SKILL.md" ]; then
-    _copy_skill_md "$cursor_dir/gstack-upgrade/SKILL.md" "$cursor_gstack/gstack-upgrade/SKILL.md"
-  fi
-  _copy_runtime_skill_refs "$cursor_dir" "$cursor_gstack"
-  if [ -f "$gstack_dir/ETHOS.md" ]; then
-    _link_or_copy "$gstack_dir/ETHOS.md" "$cursor_gstack/ETHOS.md"
-  fi
-  _pf="$cursor_dir/gstack/references/preamble-full.md"; [ -f "$_pf" ] || _pf="$gstack_dir/references/preamble-full.md"
-  if [ -f "$_pf" ]; then mkdir -p "$cursor_gstack/references"; _link_or_copy "$_pf" "$cursor_gstack/references/preamble-full.md"; fi
-  # supabase/config.sh — required by gstack-telemetry-sync to resolve GSTACK_SUPABASE_URL
-  if [ -f "$gstack_dir/supabase/config.sh" ]; then
-    mkdir -p "$cursor_gstack/supabase"
-    _link_or_copy "$gstack_dir/supabase/config.sh" "$cursor_gstack/supabase/config.sh"
-  fi
-}
 
 # Plant runtime assets into the repo-local generated skill dir so in-repo
-# GSTACK_ROOT (preamble prefers $_ROOT/.cursor/skills/gstack) has bin/.
+# GSTACK_ROOT (the external host's rendered skills/gstack root) has bin/.
 # NEVER wipe this directory — it holds the generated SKILL.md files.
-create_cursor_sidecar() {
-  local repo_root="$1"
-  local cursor_gstack="$repo_root/.cursor/skills/gstack"
-  local cursor_dir="$repo_root/.cursor/skills"
 
-  # #2142: same user-ownership gate as create_agents_sidecar — but the
-  # generated tree's own root (cursor_dir/gstack carries the banner) always
-  # passes, so normal installs refresh as before.
-  if _sidecar_root_user_owned "$cursor_gstack"; then
-    echo "  left in place (existing dir not gstack-managed — no generated banner): $cursor_gstack" >&2
-    return 0
-  fi
-
-  mkdir -p "$cursor_gstack" "$cursor_gstack/browse" "$cursor_gstack/gstack-upgrade" "$cursor_gstack/review"
-
-  if [ -d "$repo_root/bin" ]; then
-    if [ "$IS_WINDOWS" -eq 1 ] || [ -L "$cursor_gstack/bin" ] || [ ! -e "$cursor_gstack/bin" ]; then
-      _link_or_copy "$repo_root/bin" "$cursor_gstack/bin"
-    fi
-  fi
-  if [ -d "$repo_root/lib" ]; then
-    if [ "$IS_WINDOWS" -eq 1 ] || [ -L "$cursor_gstack/lib" ] || [ ! -e "$cursor_gstack/lib" ]; then
-      _link_or_copy "$repo_root/lib" "$cursor_gstack/lib"
-    fi
-  fi
-  if [ -d "$repo_root/browse/dist" ]; then
-    if [ "$IS_WINDOWS" -eq 1 ] || [ -L "$cursor_gstack/browse/dist" ] || [ ! -e "$cursor_gstack/browse/dist" ]; then
-      _link_or_copy "$repo_root/browse/dist" "$cursor_gstack/browse/dist"
-    fi
-  fi
-  if [ -d "$repo_root/browse/bin" ]; then
-    if [ "$IS_WINDOWS" -eq 1 ] || [ -L "$cursor_gstack/browse/bin" ] || [ ! -e "$cursor_gstack/browse/bin" ]; then
-      _link_or_copy "$repo_root/browse/bin" "$cursor_gstack/browse/bin"
-    fi
-  fi
-  _link_runtime_dists "$repo_root" "$cursor_gstack"
-  if [ -f "$cursor_dir/gstack-upgrade/SKILL.md" ]; then
-    if [ "$IS_WINDOWS" -eq 1 ] || [ -L "$cursor_gstack/gstack-upgrade/SKILL.md" ] || [ ! -e "$cursor_gstack/gstack-upgrade/SKILL.md" ]; then
-      _link_or_copy "$cursor_dir/gstack-upgrade/SKILL.md" "$cursor_gstack/gstack-upgrade/SKILL.md"
-    fi
-  fi
-  if [ -f "$repo_root/ETHOS.md" ]; then
-    if [ "$IS_WINDOWS" -eq 1 ] || [ -L "$cursor_gstack/ETHOS.md" ] || [ ! -e "$cursor_gstack/ETHOS.md" ]; then
-      _link_or_copy "$repo_root/ETHOS.md" "$cursor_gstack/ETHOS.md"
-    fi
-  fi
-  if [ -f "$repo_root/references/preamble-full.md" ]; then
-    mkdir -p "$cursor_gstack/references"
-    _pf_dst="$cursor_gstack/references/preamble-full.md"
-    if ! gstack_path_same "$_pf_dst" "$repo_root/references/preamble-full.md" && { [ ! -f "$_pf_dst" ] || [ -L "$_pf_dst" ] || grep -q '~/.claude/skills/gstack' "$_pf_dst" 2>/dev/null; }; then
-      rm -f "$_pf_dst" && cp -f "$repo_root/references/preamble-full.md" "$_pf_dst"
-    fi
-  fi
-}
-
-link_cursor_skill_dirs() {
-  local gstack_dir="$1"
-  local skills_dir="$2"
-  local cursor_dir="$gstack_dir/.cursor/skills"
-  local linked=()
-
-  if [ ! -d "$cursor_dir" ]; then
-    echo "  Generating .cursor/ skill docs..."
-    ( cd "$gstack_dir" && bun_cmd run gen:skill-docs --host cursor ${_DISABLED_CSV:+"--disabled-skills=$_DISABLED_CSV"} ${_PLAN_MODE_ARG:+"$_PLAN_MODE_ARG"} ${_OP_LEARN_ARG:+"$_OP_LEARN_ARG"} )
-  fi
-
-  if [ ! -d "$cursor_dir" ]; then
-    echo "  warning: .cursor/skills/ generation failed — run 'bun run gen:skill-docs --host cursor' manually" >&2
-    return 1
-  fi
-
-  for skill_dir in "$cursor_dir"/gstack*/; do
-    if [ -f "$skill_dir/SKILL.md" ]; then
-      skill_name="$(basename "$skill_dir")"
-      case "${_DISABLED_SKILLS:- }" in *" ${skill_name#gstack-} "*) _remove_disabled_host_entry "$skills_dir/$skill_name"; continue ;; esac
-      if [ -n "${GSTACK_ENABLED_SKILLS:-}" ] && ! gstack_skill_is_enabled "$skill_name"; then _prune_host_skill_entry "$skills_dir/$skill_name" "$gstack_dir" "$skill_dir/SKILL.md"; continue; fi
-      [ "$skill_name" = "gstack" ] && continue
-      target="$skills_dir/$skill_name"
-      # #2444: IS_WINDOWS bypass — real-dir copies never match -L, so re-runs
-      # skipped the refresh. Only replace a symlink, a missing path, or a
-      # PROVABLY gstack-managed real dir; never a user's own Cursor skill
-      # dir that merely starts with gstack (#2142).
-      if [ "$IS_WINDOWS" -eq 1 ] || [ -L "$target" ] || [ ! -e "$target" ]; then
-        if _owned_for_windows_refresh "$target"; then
-          _link_or_copy "$skill_dir" "$target"
-          linked+=("$skill_name")
-        else
-          echo "  left in place (existing dir not gstack-managed — no generated banner): $target" >&2
-        fi
-      fi
-    fi
-  done
-  if [ ${#linked[@]} -gt 0 ]; then
-    echo "  linked skills: ${linked[*]}"
-  fi
-}
 
 # ─── Helper: OpenCode slash commands for gstack skills (#2629) ───────────────
 # Without a command file OpenCode's /<skill> routes to the `plan` primary agent
@@ -4269,32 +3887,6 @@ link_cursor_skill_dirs() {
 # `build` agent in the current session. A command file without the managed
 # marker is the user's and is never touched; managed files whose skill is gone
 # or disabled are removed.
-write_opencode_commands() {
-  local skills_dir="$1/.opencode/skills" cmd_dir="$2" d name file desc marker skill
-  marker='<!-- gstack-managed command (./setup --host opencode): edits are overwritten -->'
-  mkdir -p "$cmd_dir"
-  for d in "$skills_dir"/gstack-*/; do
-    [ -f "$d/SKILL.md" ] || continue
-    name="$(basename "$d")"
-    file="$cmd_dir/$name.md"
-    if [ -e "$file" ] && ! grep -qF "$marker" "$file" 2>/dev/null; then
-      echo "  kept $file: an OpenCode command you own already uses this name" >&2
-      continue
-    fi
-    case "${_DISABLED_SKILLS:- }" in *" ${name#gstack-} "*) rm -f "$file"; continue ;; esac
-    if [ -n "${GSTACK_ENABLED_SKILLS:-}" ] && ! gstack_skill_is_enabled "$name"; then rm -f "$file"; continue; fi
-    desc="$(awk '/^description:/ { f = 1; next } f && /^[^ ]/ { exit } f && NF { sub(/^ +/, ""); print; exit }' "$d/SKILL.md" | sed 's/\\/\\\\/g; s/"/\\"/g')"
-    # The skill tool knows a skill by its frontmatter name (gstack-review's is
-    # `review`, which OpenCode's builtin /review shadows as a command, #2651).
-    skill="$(awk '/^---$/ { fm++; next } fm == 1 && $1 == "name:" { print $2; exit }' "$d/SKILL.md")"
-    printf -- '---\ndescription: "%s"\nagent: build\nsubtask: false\n---\n%s\nLoad the `%s` skill with the skill tool and follow its instructions.\n\n$ARGUMENTS\n' \
-      "${desc:-gstack $name}" "$marker" "${skill:-$name}" > "$file.tmp.$$" && mv -f "$file.tmp.$$" "$file"
-  done
-  for file in "$cmd_dir"/gstack-*.md; do
-    [ -f "$file" ] && grep -qF "$marker" "$file" 2>/dev/null || continue
-    [ -f "$skills_dir/$(basename "$file" .md)/SKILL.md" ] || rm -f "$file"
-  done
-}
 
 # ─── Helper: create a minimal ~/.copilot/skills/gstack runtime root ─────────
 # Copilot scans ~/.copilot/skills recursively. Same shape as the Cursor root:
@@ -4531,6 +4123,81 @@ link_gemini_skill_dirs() {
   fi
 }
 
+# Muse Code: same layout as agy under ~/.config/muse/skills (fork host).
+create_muse_runtime_root() {
+  local gstack_dir="$1"
+  local muse_gstack="$2"
+  local muse_dir="$gstack_dir/.muse/skills"
+  local asset f
+
+  mkdir -p "$muse_gstack" "$muse_gstack/browse" "$muse_gstack/gstack-upgrade" "$muse_gstack/review"
+  if [ -f "$muse_dir/gstack/SKILL.md" ]; then
+    _copy_skill_md "$muse_dir/gstack/SKILL.md" "$muse_gstack/SKILL.md"
+  fi
+  for asset in bin lib browse/dist browse/bin; do
+    if [ -d "$gstack_dir/$asset" ]; then
+      _link_or_copy "$gstack_dir/$asset" "$muse_gstack/$asset"
+    fi
+  done
+  _link_runtime_dists "$gstack_dir" "$muse_gstack"
+  if [ -f "$muse_dir/gstack-upgrade/SKILL.md" ]; then
+    _copy_skill_md "$muse_dir/gstack-upgrade/SKILL.md" "$muse_gstack/gstack-upgrade/SKILL.md"
+  fi
+  _copy_runtime_skill_refs "$muse_dir" "$muse_gstack"
+  if [ -f "$gstack_dir/ETHOS.md" ]; then
+    _link_or_copy "$gstack_dir/ETHOS.md" "$muse_gstack/ETHOS.md"
+  fi
+  _pf="$muse_dir/gstack/references/preamble-full.md"; [ -f "$_pf" ] || _pf="$gstack_dir/references/preamble-full.md"
+  if [ -f "$_pf" ]; then mkdir -p "$muse_gstack/references"; _link_or_copy "$_pf" "$muse_gstack/references/preamble-full.md"; fi
+  if [ -f "$gstack_dir/supabase/config.sh" ]; then
+    mkdir -p "$muse_gstack/supabase"
+    _link_or_copy "$gstack_dir/supabase/config.sh" "$muse_gstack/supabase/config.sh"
+  fi
+}
+
+# Frontmatter names already equal the gstack-<skill> directories
+# (nameMatchesDirectory), so no name patching. Fails when nothing was linked.
+link_muse_skill_dirs() {
+  local gstack_dir="$1"
+  local skills_dir="$2"
+  local muse_dir="$gstack_dir/.muse/skills"
+  local linked=()
+
+  if [ ! -d "$muse_dir" ]; then
+    echo "  Generating .muse/ skill docs..."
+    ( cd "$gstack_dir" && bun_cmd run gen:skill-docs --host muse ${_DISABLED_CSV:+"--disabled-skills=$_DISABLED_CSV"} ${_PLAN_MODE_ARG:+"$_PLAN_MODE_ARG"} ${_OP_LEARN_ARG:+"$_OP_LEARN_ARG"} )
+  fi
+  if [ ! -d "$muse_dir" ]; then
+    echo "  warning: .muse/skills/ generation failed — run 'bun run gen:skill-docs --host muse' manually" >&2
+    return 1
+  fi
+
+  for skill_dir in "$muse_dir"/gstack*/; do
+    if [ -f "$skill_dir/SKILL.md" ]; then
+      skill_name="$(basename "$skill_dir")"
+      [ "$skill_name" = "gstack" ] && continue
+      case "${_DISABLED_SKILLS:- }" in *" ${skill_name#gstack-} "*) _remove_disabled_host_entry "$skills_dir/$skill_name"; continue ;; esac
+      if [ -n "${GSTACK_ENABLED_SKILLS:-}" ] && ! gstack_skill_is_enabled "$skill_name"; then _prune_host_skill_entry "$skills_dir/$skill_name" "$gstack_dir" "$skill_dir/SKILL.md"; continue; fi
+      target="$skills_dir/$skill_name"
+      if [ "$IS_WINDOWS" -eq 1 ] || [ -L "$target" ] || [ ! -e "$target" ]; then
+        if _owned_for_windows_refresh "$target"; then
+          _link_or_copy "$skill_dir" "$target"
+          linked+=("$skill_name")
+        else
+          echo "  left in place (existing dir not gstack-managed — no generated banner): $target" >&2
+        fi
+      fi
+    fi
+  done
+  if [ ${#linked[@]} -gt 0 ]; then
+    echo "  linked skills: ${linked[*]}"
+  fi
+  if ! ls "$skills_dir"/gstack-*/SKILL.md >/dev/null 2>&1; then
+    echo "  error: no gstack skills are installed in $skills_dir" >&2
+    return 1
+  fi
+}
+
 # 4. Install for Claude (default)
 # _claude_scope SKILLS_DIR — "global" for the user's Claude skills dir, else
 # "project <root>".
@@ -4737,202 +4404,7 @@ if [ "$INSTALL_CODEX" -eq 1 ]; then
   fi
 fi
 
-# 6. Install for Kiro CLI from its own host render
-if [ "$INSTALL_KIRO" -eq 1 ]; then
-  KIRO_DIR="$SOURCE_GSTACK_DIR/.kiro/skills"
-  KIRO_GSTACK="$KIRO_SKILLS/gstack"
-  # Host identity controls outside-review routing as well as skill availability.
-  # Never borrow .agents or temporarily replace a live Codex model profile.
-  ( cd "$SOURCE_GSTACK_DIR" && bun_cmd run gen:skill-docs --host kiro ${_DISABLED_CSV:+"--disabled-skills=$_DISABLED_CSV"} ${_PLAN_MODE_ARG:+"$_PLAN_MODE_ARG"} ${_OP_LEARN_ARG:+"$_OP_LEARN_ARG"} )
-  mkdir -p "$KIRO_SKILLS"
-  if _sidecar_root_user_owned "$KIRO_GSTACK"; then
-    echo "  left in place (existing Kiro runtime root is not gstack-managed): $KIRO_GSTACK" >&2
-    _setup_row kiro global "$KIRO_SKILLS" - "$SETUP_VERSION" skipped "left alone: $KIRO_GSTACK is not gstack-managed (no generated banner)"
-  else
-    _setup_arm_begin kiro global "$KIRO_SKILLS"
-    [ -L "$KIRO_GSTACK" ] && rm -f "$KIRO_GSTACK"
-    mkdir -p "$KIRO_GSTACK" "$KIRO_GSTACK/browse" "$KIRO_GSTACK/gstack-upgrade" "$KIRO_GSTACK/review"
-    _link_or_copy "$SOURCE_GSTACK_DIR/bin" "$KIRO_GSTACK/bin"
-    _link_or_copy "$SOURCE_GSTACK_DIR/lib" "$KIRO_GSTACK/lib"
-    _link_or_copy "$SOURCE_GSTACK_DIR/browse/dist" "$KIRO_GSTACK/browse/dist"
-    _link_or_copy "$SOURCE_GSTACK_DIR/browse/bin" "$KIRO_GSTACK/browse/bin"
-    _link_runtime_dists "$SOURCE_GSTACK_DIR" "$KIRO_GSTACK"
-    if [ -f "$SOURCE_GSTACK_DIR/ETHOS.md" ]; then
-      _link_or_copy "$SOURCE_GSTACK_DIR/ETHOS.md" "$KIRO_GSTACK/ETHOS.md"
-    fi
-    _pf="$KIRO_DIR/gstack/references/preamble-full.md"; [ -f "$_pf" ] || _pf="$SOURCE_GSTACK_DIR/references/preamble-full.md"
-    if [ -f "$_pf" ]; then mkdir -p "$KIRO_GSTACK/references"; _link_or_copy "$_pf" "$KIRO_GSTACK/references/preamble-full.md"; fi
-    if [ -f "$SOURCE_GSTACK_DIR/supabase/config.sh" ]; then
-      mkdir -p "$KIRO_GSTACK/supabase"
-      _link_or_copy "$SOURCE_GSTACK_DIR/supabase/config.sh" "$KIRO_GSTACK/supabase/config.sh"
-    fi
-    if ! _preserve_skill_copy_edits "$KIRO_GSTACK"; then
-      echo "  error: could not back up an edited SKILL.md copy under $KIRO_GSTACK; Kiro install stopped before overwriting it" >&2
-      exit 1
-    fi
-    if [ -f "$KIRO_DIR/gstack-upgrade/SKILL.md" ]; then
-      _copy_skill_md "$KIRO_DIR/gstack-upgrade/SKILL.md" "$KIRO_GSTACK/gstack-upgrade/SKILL.md"
-    fi
-    if [ -f "$KIRO_DIR/gstack/SKILL.md" ]; then
-      _copy_skill_md "$KIRO_DIR/gstack/SKILL.md" "$KIRO_GSTACK/SKILL.md"
-    fi
-    _copy_runtime_skill_refs "$KIRO_DIR" "$KIRO_GSTACK"
-    for skill_dir in "$KIRO_DIR"/gstack*/; do
-      [ -f "$skill_dir/SKILL.md" ] || continue
-      skill_name="$(basename "$skill_dir")"
-      [ "$skill_name" = "gstack" ] && continue
-      target_dir="$KIRO_SKILLS/$skill_name"
-      case "${_DISABLED_SKILLS:- }" in *" ${skill_name#gstack-} "*) _remove_disabled_host_entry "$target_dir"; continue ;; esac
-      if [ -n "${GSTACK_ENABLED_SKILLS:-}" ] && ! gstack_skill_is_enabled "$skill_name"; then _prune_host_skill_entry "$target_dir" "$SOURCE_GSTACK_DIR" "$skill_dir/SKILL.md"; continue; fi
-      if { [ -e "$target_dir" ] || [ -L "$target_dir" ]; } && ! _claude_entry_is_ours "$target_dir" "$skill_dir/SKILL.md" "$SOURCE_GSTACK_DIR"; then
-        echo "  skipped $skill_name: existing entry is not gstack-managed — left untouched" >&2
-        continue
-      fi
-      # Existing real copy installs retain unrelated files alongside SKILL.md.
-      if [ -L "$target_dir" ]; then rm -f "$target_dir"; fi
-      mkdir -p "$target_dir"
-      if [ -f "$target_dir/SKILL.md" ] && [ ! -L "$target_dir/SKILL.md" ] \
-         && ! _claude_entry_owned_strongly "$target_dir" "$SOURCE_GSTACK_DIR" \
-         && ! _skill_copy_unmodified "$target_dir/SKILL.md" \
-         && ! cmp -s "$target_dir/SKILL.md" "$skill_dir/SKILL.md"; then
-        if ! _backup_skill_md "$target_dir/SKILL.md" "$skill_name"; then
-          echo "  skipped $skill_name: could not back up its customized SKILL.md — left untouched" >&2
-          continue
-        fi
-      fi
-      _copy_skill_md "$skill_dir/SKILL.md" "$target_dir/SKILL.md"
-      _record_skill_copies "$target_dir" || true
-      # Generated siblings of SKILL.md (gstack-autoplan/plan-eng-review.md, the
-      # Phase 3 methodology) travel with it; user files next to them survive.
-      for extra_file in "$skill_dir"/*.md; do
-        [ -f "$extra_file" ] || continue
-        [ "$(basename "$extra_file")" = "SKILL.md" ] && continue
-        extra_dest="$target_dir/$(basename "$extra_file")"
-        if [ -L "$extra_dest" ]; then
-          extra_target="$(_gstack_link_target_abs "$extra_dest")"
-          _gstack_target_is_ours "$extra_target" "$SOURCE_GSTACK_DIR" || continue
-        elif [ -e "$extra_dest" ] && ! _gstack_generated_header "$extra_dest"; then
-          echo "  kept $skill_name/$(basename "$extra_file"): existing file is not gstack-managed" >&2
-          continue
-        fi
-        _link_or_copy "$extra_file" "$extra_dest"
-      done
-      # Native sections already contain Kiro paths/provider markers. Refresh
-      # generated files individually so user assets next to them survive.
-      if [ -d "$skill_dir/sections" ]; then
-        if [ -L "$target_dir/sections" ]; then
-          section_target="$(_gstack_link_target_abs "$target_dir/sections")"
-          if ! _gstack_target_is_ours "$section_target" "$SOURCE_GSTACK_DIR"; then
-            echo "  kept $skill_name/sections: directory link is not gstack-managed" >&2
-            continue
-          fi
-          rm -f "$target_dir/sections"
-        fi
-        mkdir -p "$target_dir/sections"
-        for section_file in "$skill_dir/sections"/*; do
-          [ -f "$section_file" ] || continue
-          section_dest="$target_dir/sections/$(basename "$section_file")"
-          if [ -L "$section_dest" ]; then
-            section_target="$(_gstack_link_target_abs "$section_dest")"
-            _gstack_target_is_ours "$section_target" "$SOURCE_GSTACK_DIR" || continue
-          elif [ -e "$section_dest" ] && ! _gstack_generated_header "$section_dest"; then
-            echo "  kept $skill_name/sections/$(basename "$section_file"): existing file is not gstack-managed" >&2
-            continue
-          fi
-          _link_or_copy "$section_file" "$section_dest"
-        done
-      fi
-      if [ "$skill_name" = "gstack-qa" ] && [ -f "$skill_dir/templates/functional-report-template.md" ]; then
-        if [ -L "$target_dir/templates" ]; then
-          template_target="$(_gstack_link_target_abs "$target_dir/templates")"
-          if ! _gstack_target_is_ours "$template_target" "$SOURCE_GSTACK_DIR"; then
-            echo "  kept $skill_name/templates: directory link is not gstack-managed" >&2
-            continue
-          fi
-          rm -f "$target_dir/templates"
-        elif [ -e "$target_dir/templates" ] && [ ! -d "$target_dir/templates" ]; then
-          echo "  kept $skill_name/templates: existing entry is not a directory" >&2
-          continue
-        fi
-        mkdir -p "$target_dir/templates"
-        template_dest="$target_dir/templates/functional-report-template.md"
-        if [ -L "$template_dest" ]; then
-          template_target="$(_gstack_link_target_abs "$template_dest")"
-          if ! _gstack_target_is_ours "$template_target" "$SOURCE_GSTACK_DIR"; then
-            echo "  kept $skill_name/templates/functional-report-template.md: file link is not gstack-managed" >&2
-            continue
-          fi
-        elif [ -e "$template_dest" ] && ! _gstack_generated_header "$template_dest"; then
-          echo "  kept $skill_name/templates/functional-report-template.md: existing file is not gstack-managed" >&2
-          continue
-        fi
-        _link_or_copy "$skill_dir/templates/functional-report-template.md" "$template_dest"
-      fi
-    done
-    _prune_stale_generated "$SOURCE_GSTACK_DIR" "$KIRO_DIR" "$KIRO_SKILLS"
-    _record_skill_copies "$KIRO_GSTACK" || echo "  warning: could not record SKILL.md copy hashes in $_SKILL_COPIES_FILE" >&2
-    [ -n "$_COPIES_REFRESHED" ] && log "  refreshed SKILL.md copies in $KIRO_GSTACK: $_COPIES_REFRESHED"
-    _setup_arm_publish kiro global - "$KIRO_SKILLS" "$KIRO_GSTACK" -
-    echo "gstack ready (kiro)."
-    echo "  browse: $BROWSE_BIN"
-    _browser_hint
-    echo "  kiro skills: $KIRO_SKILLS"
-  fi
-fi
-
-# 6b. Install for Factory Droid
-if [ "$INSTALL_FACTORY" -eq 1 ]; then
-  _setup_arm_begin factory global "$FACTORY_SKILLS"
-  mkdir -p "$FACTORY_SKILLS"
-  _activate_runtime_root create_factory_runtime_root "$SOURCE_GSTACK_DIR" "$FACTORY_GSTACK"
-  _prune_stale_generated "$SOURCE_GSTACK_DIR" "$SOURCE_GSTACK_DIR/.factory/skills" "$FACTORY_SKILLS"
-  link_factory_skill_dirs "$SOURCE_GSTACK_DIR" "$FACTORY_SKILLS"
-  _setup_arm_publish factory global - "$FACTORY_SKILLS" "$FACTORY_GSTACK" -
-  echo "gstack ready (factory)."
-  echo "  browse: $BROWSE_BIN"
-  _browser_hint
-  echo "  factory skills: $FACTORY_SKILLS"
-fi
-
-# 6c. Install for OpenCode
-if [ "$INSTALL_OPENCODE" -eq 1 ]; then
-  _setup_arm_begin opencode global "$OPENCODE_SKILLS"
-  mkdir -p "$OPENCODE_SKILLS"
-  _activate_runtime_root create_opencode_runtime_root "$SOURCE_GSTACK_DIR" "$OPENCODE_GSTACK"
-  _prune_stale_generated "$SOURCE_GSTACK_DIR" "$SOURCE_GSTACK_DIR/.opencode/skills" "$OPENCODE_SKILLS"
-  link_opencode_skill_dirs "$SOURCE_GSTACK_DIR" "$OPENCODE_SKILLS"
-  write_opencode_commands "$SOURCE_GSTACK_DIR" "$HOME/.config/opencode/commands"
-  _setup_arm_publish opencode global - "$OPENCODE_SKILLS" "$OPENCODE_GSTACK" -
-  echo "gstack ready (opencode)."
-  echo "  browse: $BROWSE_BIN"
-  _browser_hint
-  echo "  opencode skills: $OPENCODE_SKILLS"
-fi
-
-# 6d. Install for Cursor
-if [ "$INSTALL_CURSOR" -eq 1 ]; then
-  _setup_arm_begin cursor global "$CURSOR_SKILLS"
-  mkdir -p "$CURSOR_SKILLS"
-  _activate_runtime_root create_cursor_runtime_root "$SOURCE_GSTACK_DIR" "$CURSOR_GSTACK"
-  # Link before sidecar. Sidecar mkdir -p creates .cursor/skills/gstack, which
-  # would make link_cursor_skill_dirs' "[ ! -d generated ]" gen fallback a no-op.
-  _prune_stale_generated "$SOURCE_GSTACK_DIR" "$SOURCE_GSTACK_DIR/.cursor/skills" "$CURSOR_SKILLS"
-  link_cursor_skill_dirs "$SOURCE_GSTACK_DIR" "$CURSOR_SKILLS"
-  # 1.31 left unprefixed <skill>/ folders here whose SKILL.md links into the
-  # checkout, so Cursor loaded every skill twice (#3133). Cursor installs only
-  # gstack-* names, so the Claude flat-name cleanup applies as is: it removes
-  # only entries proven to link into gstack (#2119). After linking, so a run
-  # that fails before the new links exist keeps the old folders.
-  cleanup_old_claude_symlinks "$SOURCE_GSTACK_DIR" "$CURSOR_SKILLS"
-  create_cursor_sidecar "$SOURCE_GSTACK_DIR"
-  _setup_arm_publish cursor global - "$CURSOR_SKILLS" "$CURSOR_GSTACK" -
-  echo "gstack ready (cursor)."
-  echo "  browse: $BROWSE_BIN"
-  _browser_hint
-  echo "  cursor skills: $CURSOR_SKILLS"
-fi
-
-# 6e. Install for GitHub Copilot CLI (the Copilot app reads the same skills)
+# 6. Install for GitHub Copilot CLI (the Copilot app reads the same skills)
 if [ "$INSTALL_COPILOT" -eq 1 ]; then
   if _sidecar_root_user_owned "$COPILOT_GSTACK"; then
     echo "  left in place (existing dir not gstack-managed — no generated banner): $COPILOT_GSTACK" >&2
@@ -4986,6 +4458,25 @@ if [ "$INSTALL_GEMINI" -eq 1 ]; then
     echo "  browse: $BROWSE_BIN"
     _browser_hint
     echo "  gemini skills: $GEMINI_SKILLS (ask for gstack-<skill>; Gemini CLI activates it with activate_skill)"
+  fi
+fi
+
+# 6h. Install for Muse Code (muse)
+if [ "$INSTALL_MUSE" -eq 1 ]; then
+  if _sidecar_root_user_owned "$MUSE_GSTACK"; then
+    echo "  left in place (existing dir not gstack-managed — no generated banner): $MUSE_GSTACK" >&2
+    _setup_row muse global "$MUSE_SKILLS" - "$SETUP_VERSION" skipped "left alone: $MUSE_GSTACK is not gstack-managed (no generated banner)"
+  else
+    _setup_arm_begin muse global "$MUSE_SKILLS"
+    mkdir -p "$MUSE_SKILLS"
+    _prune_stale_generated "$SOURCE_GSTACK_DIR" "$SOURCE_GSTACK_DIR/.muse/skills" "$MUSE_SKILLS"
+    link_muse_skill_dirs "$SOURCE_GSTACK_DIR" "$MUSE_SKILLS"
+    _activate_runtime_root create_muse_runtime_root "$SOURCE_GSTACK_DIR" "$MUSE_GSTACK"
+    _setup_arm_publish muse global - "$MUSE_SKILLS" "$MUSE_GSTACK" -
+    echo "gstack ready (muse)."
+    echo "  browse: $BROWSE_BIN"
+    _browser_hint
+    echo "  muse skills: $MUSE_SKILLS (invoke as /gstack-<skill>)"
   fi
 fi
 
@@ -5080,7 +4571,7 @@ rm -f /tmp/gstack-latest-version
 # 10. Team mode: register/unregister SessionStart hook
 SETTINGS_HOOK="$SOURCE_GSTACK_DIR/bin/gstack-settings-hook"
 # Claude Code hooks belong to the Claude install. A setup that did not select
-# Claude (--host codex, kiro, …) never heals, registers or removes them (#2347).
+# Claude (--host codex, …) never heals, registers or removes them (#2347).
 if [ "$INSTALL_CLAUDE" -ne 1 ]; then
   SETTINGS_HOOK=""
 fi

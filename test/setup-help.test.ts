@@ -97,8 +97,7 @@ describe('setup: host accept-list ↔ hosts/index.ts registry cross-check (#2361
   });
 
   test('every accept-listed install target has a dispatch arm (the exact #2361 hole)', () => {
-    // Set-membership alone would have passed while slate sat accepted-but-
-    // unwired: the invariant that bites is accept-list ⊆ dispatch arms.
+    // The invariant that bites is accept-list ⊆ dispatch arms.
     const { installTargets } = hostCaseArms();
     expect(installTargets.length).toBeGreaterThan(0);
     for (const host of installTargets) {
@@ -106,19 +105,14 @@ describe('setup: host accept-list ↔ hosts/index.ts registry cross-check (#2361
     }
   });
 
-  test('slate informational arm: explains itself, points at --host claude, exit 0', () => {
-    const res = spawnSync('bash', [SETUP_SCRIPT, '--host', 'slate'], {
-      encoding: 'utf-8',
-      timeout: 5000,
-    });
-    expect(res.status).toBe(0);
-    expect(res.stdout).toContain('./setup --host claude');
-    expect(res.stdout).toContain('.claude/skills');
-    // It must not fall through into the installer.
+  test.each(['slate', 'cursor', 'factory', 'kiro', 'opencode'])('pruned host %s is rejected before installation', (host) => {
+    const res = spawnSync('bash', [SETUP_SCRIPT, '--host', host], { encoding: 'utf-8', timeout: 5000 });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('Unknown --host value');
     expect(res.stdout).not.toMatch(/Installing|bun install|Building/);
   });
 
-  test.each(['slate', 'gbrain'])('%s finishes before installation preflight commands', (host) => {
+  test.each(['gbrain'])('%s finishes before installation preflight commands', (host) => {
     const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-info-preflight-'));
     const startup = path.join(temporary, 'startup.bash');
     fs.writeFileSync(startup, `command() { echo 'unexpected installation preflight' >&2; return 97; }

@@ -1,8 +1,8 @@
 /**
  * gen-ship-goldens — refresh the byte-pinned /ship renders under
  * test/fixtures/golden/ (test/host-config.test.ts compares a fresh render to
- * them). The claude golden is the tracked ship/SKILL.md; the codex, factory
- * and agy goldens come from a `--out-dir` render of each host. Registered in
+ * them). The claude golden is the tracked ship/SKILL.md; the codex and agy
+ * goldens come from a `--out-dir` render of each host. Registered in
  * .gstack/generated.json so `gstack-regen check` reports a stale golden
  * before any remote gate and `gstack-regen write` refreshes it.
  */
@@ -15,7 +15,6 @@ const ROOT = path.resolve(import.meta.dir, '..');
 const GOLDEN_DIR = path.join(ROOT, 'test', 'fixtures', 'golden');
 const HOSTS: Array<{ host: string; dir: string }> = [
   { host: 'codex', dir: '.agents' },
-  { host: 'factory', dir: '.factory' },
   { host: 'agy', dir: '.agy' },
 ];
 

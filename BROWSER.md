@@ -2044,13 +2044,10 @@ lands at `~/.gstack/browser-skills/<name>/` after the test passes.
 
 ### Deploying to the active skill
 
-The active skill lives at `~/.claude/skills/gstack/`. After making changes:
-
-```bash
-cd ~/.claude/skills/gstack
-git fetch origin && git reset --hard origin/main
-bun run build
-```
+The active skill lives at `~/.claude/skills/gstack/`. After making changes,
+check the checkout's remotes first. In the CyberBrown fork, `origin` can point
+at upstream, so do not hard-reset the install to `origin/main`. Check out the
+reviewed fork revision explicitly, then run `./setup`; see `docs/FORK.md`.
 
 Or copy the binary directly:
 

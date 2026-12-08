@@ -1,5 +1,8 @@
 # gstack
 
+> CyberBrown/gstack fork: see [docs/FORK.md](docs/FORK.md) for the intentional
+> delta, fetch-only upstream rule, and verification procedure.
+
 **gstack: ship agent-written code you can trust.** Review that catches blocking bugs, a guard that catches destructive commands, and a PR that carries its own evidence. gstack tests itself in public against the same model running without it, and deletes the skills that lose.
 
 It works like a small engineering team inside Claude Code and other coding agents: a partner (`/office-hours`) who pushes back on your idea before you write a line, a reviewer who reads your diff for production bugs, a QA lead who opens a real browser, and a release engineer who ships the PR. Try `/review` first on a diff you already have, or `/gstack-ship` when you are ready to run the review panel, test, and open a PR. You run it with slash commands (or `$` skill mentions in Codex CLI), and it is free and MIT-licensed. Built by [Garry Tan](https://x.com/garrytan), President & CEO of [Y Combinator](https://www.ycombinator.com/), who uses it every day.
