@@ -9,7 +9,8 @@
  * path through gstack-codex-probe and `codex exec`), `api` (a direct call via
  * lib/outside-voice-api.ts, labeled `supplied-input review`), and
  * `host-subagent` (the host ran a cross-family subagent from the prompt file
- * and hands back its output file; spend is `unknown`). Verdicts still go
+ * and hands back its output file; spend is `unknown`), and `hermes` (the fork's
+ * profile-bound outside voice with a before/after repository-write guard). Verdicts still go
  * through lib/outside-review-result.ts. The same-family rule is enforced by
  * `familyConflict`: an outside model in the native reviewer's family is not an
  * outside voice. A missing Codex CLI is "unavailable; using <runner>" only when
@@ -24,11 +25,12 @@ import { MODEL_FAMILIES } from './model-families';
 import { classifyOutsideReview, usageFromEvents, type OutsideGate, type OutsideReviewClassification, type TokenUsage } from './outside-review-result';
 import { killProcessTree } from './process-tree';
 import { runScriptSync } from './script-invocation';
+import { readConfigKey } from './state-root';
 
 export { usageFromEvents };
 
-export type RunnerId = 'codex-cli' | 'api' | 'host-subagent';
-export const RUNNER_IDS: readonly RunnerId[] = ['codex-cli', 'api', 'host-subagent'];
+export type RunnerId = 'codex-cli' | 'api' | 'host-subagent' | 'hermes';
+export const RUNNER_IDS: readonly RunnerId[] = ['codex-cli', 'api', 'host-subagent', 'hermes'];
 export type ModelFamily = 'anthropic' | 'openai' | 'google' | 'xai' | 'deepseek' | 'qwen' | 'zai' | 'moonshot' | 'meta' | 'mistral' | 'minimax' | 'unknown';
 
 export interface RunnerCapabilities {
@@ -362,10 +364,134 @@ class HostSubagentRunner implements OutsideRunner {
   }
 }
 
+// ---------------------------------------------------------------------------
+// hermes (fork): a profile-bound reviewer, checked for repository writes
+// ---------------------------------------------------------------------------
+export const HERMES_PROMPT_MAX_BYTES = 100 * 1024;
+
+export function hermesProfile(env: Record<string, string | undefined> = process.env): string {
+  return (env.GSTACK_HERMES_PROFILE || readConfigKey('hermes_profile', env) || 'gstack-reviewer').trim();
+}
+
+export function treeFingerprint(cwd: string): string {
+  const status = Bun.spawnSync(['git', '-C', cwd, 'status', '--porcelain=v1', '--untracked-files=all'], { stdout: 'pipe', stderr: 'pipe' });
+  if (status.exitCode !== 0) throw new Error(`git status failed for ${cwd}: ${new TextDecoder().decode(status.stderr).trim()}`);
+  const diff = Bun.spawnSync(['git', '-C', cwd, 'diff', 'HEAD', '--binary'], { stdout: 'pipe', stderr: 'pipe' });
+  if (diff.exitCode !== 0) throw new Error(`git diff failed for ${cwd}: ${new TextDecoder().decode(diff.stderr).trim()}`);
+  return `${new TextDecoder().decode(status.stdout)}\n${sha256(Buffer.from(diff.stdout))}`;
+}
+
+function hermesConfigValue(config: string, key: string): string | undefined {
+  let inModel = false;
+  for (const line of config.split('\n')) {
+    if (/^\S/.test(line)) inModel = /^model:\s*$/.test(line);
+    const match = inModel ? new RegExp(`^\\s+${key}:\\s*["']?([^"'\\s#]+)`).exec(line) : null;
+    if (match) return match[1];
+  }
+  return undefined;
+}
+
+class HermesRunner implements OutsideRunner {
+  id: RunnerId = 'hermes';
+  capabilities: RunnerCapabilities = { repository_access: 'read-only', executes_here: true, label: 'repository review' };
+  private child: ReturnType<typeof Bun.spawn> | undefined;
+  private killTimer: ReturnType<typeof setTimeout> | undefined;
+  private cancelled = false;
+
+  private configFile(env: Record<string, string | undefined>, profile: string): string {
+    const home = env.HOME ?? '';
+    const dir = env.GSTACK_HERMES_PROFILES_DIR || (env.HERMES_HOME ? path.join(env.HERMES_HOME, 'profiles') : path.join(home, '.hermes', 'profiles'));
+    return path.join(dir, profile, 'config.yaml');
+  }
+
+  available(req: Pick<RunnerRequest, 'env'>): { ok: true } | { ok: false; reason: string } {
+    const env = req.env ?? process.env;
+    if (!Bun.which('hermes', { PATH: env.PATH ?? '' })) return { ok: false, reason: 'hermes CLI not on PATH' };
+    const profile = hermesProfile(env);
+    if (!/^[A-Za-z0-9_.-]{1,64}$/.test(profile)) return { ok: false, reason: `hermes profile '${profile.slice(0, 64)}' is not a plain name` };
+    const config = this.configFile(env, profile);
+    if (!fs.existsSync(config)) return { ok: false, reason: `hermes profile ${profile} not found (${config}); recipe in docs/FORK.md` };
+    return { ok: true };
+  }
+
+  private terminate(signal: NodeJS.Signals): void {
+    killProcessTree(this.child, { signal, onTaskkillFailure: msg => process.stderr.write(`gstack-outside-voice: ${msg}\n`) });
+  }
+
+  cancel(): void {
+    if (this.cancelled && this.child?.exitCode === null) this.terminate('SIGKILL');
+    this.cancelled = true;
+    if (this.child?.exitCode === null) this.terminate('SIGTERM');
+  }
+
+  async run(req: RunnerRequest): Promise<RunnerResult> {
+    const env = { ...(req.env ?? process.env) } as Record<string, string>;
+    const started = Date.now();
+    const prompt = fs.readFileSync(req.promptFile);
+    const profile = hermesProfile(env);
+    const model = hermesConfigValue(fs.existsSync(this.configFile(env, profile)) ? fs.readFileSync(this.configFile(env, profile), 'utf8') : '', 'default') ?? null;
+    const base = { runner: this.id, capabilities: this.capabilities, input_sha256: sha256(prompt), started_at: new Date(started).toISOString(), usage: { usd: 'unknown' } as RunnerUsage, model, family: modelFamily(model), output: null } as const;
+    const avail = this.available(req);
+    if (!avail.ok) return finish({ ...base, status: 'unavailable', exit: 1, reason: 'runner_unavailable', detail: avail.reason }, started);
+    if (prompt.length > HERMES_PROMPT_MAX_BYTES) return finish({ ...base, status: 'unavailable', exit: 1, reason: 'prompt_too_large', detail: `${prompt.length} bytes is over the ${HERMES_PROMPT_MAX_BYTES}-byte hermes -z limit` }, started);
+    const usageFile = `${req.outFile}.usage.json`;
+    const stderrFile = `${req.outFile}.stderr`;
+    fs.mkdirSync(path.dirname(req.outFile), { recursive: true });
+    for (const file of [req.outFile, usageFile, stderrFile]) fs.rmSync(file, { force: true });
+    const before = treeFingerprint(req.cwd);
+    this.child = Bun.spawn(['hermes', '--profile', profile, '--ignore-rules', '--in', req.cwd, '-t', 'file', '-z', prompt.toString('utf8'), '--usage-file', usageFile],
+      { cwd: req.cwd, env, stdin: 'ignore', stdout: Bun.file(req.outFile), stderr: Bun.file(stderrFile) });
+    let timerFired = false;
+    const timer = setTimeout(() => {
+      timerFired = true;
+      this.terminate('SIGTERM');
+      this.killTimer = setTimeout(() => { if (this.child?.exitCode === null) this.terminate('SIGKILL'); }, 10_000);
+      this.killTimer.unref();
+    }, Math.max(0, req.timeoutMs - (Date.now() - started)));
+    let exit: number;
+    try {
+      exit = await this.child.exited;
+    } finally {
+      clearTimeout(timer);
+      clearTimeout(this.killTimer);
+      this.killTimer = undefined;
+      this.child = undefined;
+    }
+    const wrote = treeFingerprint(req.cwd) !== before;
+    const text = fs.existsSync(req.outFile) ? fs.readFileSync(req.outFile, 'utf8') : '';
+    const stderr = fs.existsSync(stderrFile) ? fs.readFileSync(stderrFile, 'utf8') : '';
+    let usage: RunnerUsage = { usd: 'unknown' };
+    let completed = false;
+    try {
+      const record = JSON.parse(fs.readFileSync(usageFile, 'utf8'));
+      completed = record?.failed === false && record?.completed === true;
+      usage = { ...(typeof record?.input_tokens === 'number' ? { input_tokens: record.input_tokens } : {}), ...(typeof record?.output_tokens === 'number' ? { output_tokens: record.output_tokens } : {}), usd: 'unknown' };
+    } catch { /* Missing or partial usage is not a completed review. */ }
+    if (this.cancelled) return finish({ ...base, status: 'cancelled', exit: exit || 1, usage, reason: 'cancelled' }, started);
+    if (wrote) return finish({ ...base, status: 'failed', exit: exit || 1, usage, reason: 'wrote_tree', detail: '[hermes-unavailable: wrote to tree] Hermes changed the working tree; output discarded and no restore attempted; inspect git status' }, started);
+    if (timerFired) return finish({ ...base, status: 'timeout', exit: 124, usage, reason: 'timeout', detail: `after ${req.timeoutMs} ms` }, started);
+    if (exit !== 0 || !completed) return finish({ ...base, status: 'failed', exit: exit || 1, usage, reason: 'provider_error', detail: (stderr.trim() || text.trim()).slice(0, 500) || 'hermes reported a failed or incomplete run' }, started);
+    const { status, verdict } = classify(text, req.gate, { stderr, exit });
+    return finish({ ...base, status, exit, usage, verdict, ...(verdict.reason ? { reason: verdict.reason } : {}), ...(verdict.detail ? { detail: verdict.detail } : {}) }, started, req.outFile);
+  }
+}
+
+/** Select the fork's configured voice without silently substituting another provider. */
+export function outsideRunnerForConfig(env: Record<string, string | undefined> = process.env, host = 'claude'): RunnerId {
+  const configured = (env.GSTACK_OUTSIDE_VOICE || readConfigKey('outside_voice', env) || 'auto').trim();
+  if (configured === 'auto' || configured === 'codex') return 'codex-cli';
+  if (configured === 'hermes') {
+    if (host === 'hermes') throw new Error('outside_voice hermes cannot run inside the Hermes harness');
+    return 'hermes';
+  }
+  throw new Error(`outside_voice '${configured.slice(0, 64)}' is not auto, codex or hermes`);
+}
+
 export function createRunner(id: RunnerId): OutsideRunner {
   if (id === 'codex-cli') return new CodexCliRunner();
   if (id === 'api') return new ApiRunner();
   if (id === 'host-subagent') return new HostSubagentRunner();
+  if (id === 'hermes') return new HermesRunner();
   throw new Error(`unknown runner ${id}`);
 }
 

@@ -386,6 +386,9 @@ describe('generated outside-review dispatch', () => {
   test('autoplan retains its Codex timeout event and hang record', () => {
     const events = path.join(TMP, 'autoplan-events');
     const probe = path.join(BIN, 'gstack-codex-probe');
+    fs.writeFileSync(path.join(BIN, 'gstack-outside-voice'), `#!/usr/bin/env bash
+[ "$1" = select ] && printf 'OUTSIDE_RUNNER: codex-cli\\n'
+`, { mode: 0o755 });
     fs.writeFileSync(probe, `#!/usr/bin/env bash
 case "$1" in
   select-model) printf 'CODEX_SEL: gpt-6.2-astra\\nCODEX_SEL_KIND: exec\\nCODEX_SANDBOX: read-only\\n' ;;

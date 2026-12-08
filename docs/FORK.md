@@ -40,6 +40,37 @@ acceptance check is `git rev-list --count HEAD..upstream/main`, which must print
   and reports `[hermes-unavailable: wrote to tree]` rather than attempting a
   stash or restore.
 
+## Hermes reviewer profile
+
+Select the voice with `gstack-config set outside_voice hermes`; restore upstream
+behavior with `gstack-config set outside_voice auto`. `GSTACK_OUTSIDE_VOICE`
+overrides the selection per run. `hermes_profile` defaults to `gstack-reviewer`;
+`GSTACK_HERMES_PROFILE` overrides that name.
+
+A human must create the profile on each host that will use it. Keep credentials
+in the approved secret store and substitute the approved gateway at setup time:
+
+```bash
+hermes profile create gstack-reviewer --no-skills --no-alias \
+  --description "Adversarial outside-voice reviewer for gstack /autoplan"
+hermes --profile gstack-reviewer config set model.default pro
+hermes --profile gstack-reviewer config set model.provider custom
+hermes --profile gstack-reviewer config set model.base_url <gateway>/v1
+hermes --profile gstack-reviewer config set model.context_length 262144
+hermes --profile gstack-reviewer config set model.api_key '${GSTACK_LLM_API_KEY}'
+hermes --profile gstack-reviewer config set agent.max_turns 40
+hermes --profile gstack-reviewer config set agent.environment_probe false
+hermes --profile gstack-reviewer tools disable web browser terminal \
+  code_execution vision image_gen video_gen tts skills todo memory \
+  session_search clarify delegation cronjob computer_use kanban
+```
+
+`hermes --profile gstack-reviewer tools list` should show only the `file`
+toolset. That toolset is not guaranteed read-only, so the runner also compares
+`git status --porcelain` and a binary diff hash before and after every call. A
+changed tree discards the review and remains untouched for human inspection.
+No live Hermes call is part of the free test suite.
+
 ## Sync and verification
 
 1. Fetch `upstream` over public HTTPS and confirm its push URL is disabled.

@@ -49,6 +49,27 @@ export type OutsideRole = 'plan-review';
 
 export function outsideVoicePreflight(ctx: TemplateContext, opts: { disabledBehavior: 'skip-all' | 'codex-only' | 'opt-in'; nativeReview?: boolean; role?: OutsideRole; nativeDispatched?: boolean; nativePassName?: string; nativeInlineSmallLowRisk?: boolean }): string {
   const v = outsideVoiceFor(ctx);
+  if (ctx.skillName === 'autoplan' && v.id === 'codex') {
+    const bin = toShellPath(ctx.paths.binDir);
+    return `\`\`\`bash
+${runtimeRootPrelude(ctx)}
+if ! _OUTSIDE_CFG=$("${bin}/gstack-config" get --stored codex_reviews) || [ "$_OUTSIDE_CFG" = disabled ]; then
+  echo 'CODEX_MODE: disabled'
+elif ( ${outsideVoiceGuard(ctx)}
+); then
+  if _OUTSIDE_SELECTED=$("${bin}/gstack-outside-voice" select --host ${ctx.host} --check); then
+    echo "$_OUTSIDE_SELECTED"
+    echo 'CODEX_MODE: ready'
+  else
+    echo 'CODEX_MODE: not_installed'
+  fi
+else
+  echo 'CODEX_MODE: under_current_harness'
+fi
+\`\`\`
+
+The historical \`CODEX_MODE\` variable describes the selected outside voice. \`OUTSIDE_RUNNER: hermes\` means Hermes takes this call: read the outside-voice label as Hermes and preserve that provider in the phase record. Disabled skips only the outside CLI and retains the native pass. A missing or broken selected CLI is missing outside coverage; never substitute another external provider.`;
+  }
   if (v.id === 'codex' && (opts.disabledBehavior === 'codex-only' || (opts.disabledBehavior === 'skip-all' && !opts.role))) {
     let preflight = outsideVoiceLabels(ctx, codexPreflight({ disabledBehavior: opts.disabledBehavior, nativeReview: opts.nativeReview, role: !!opts.role, nativeDispatched: opts.nativeDispatched, nativePassName: opts.nativePassName, nativeInlineSmallLowRisk: opts.nativeInlineSmallLowRisk }))
       .replace('```bash\n', `\`\`\`bash\n${runtimeRootPrelude(ctx)}\n`);
@@ -113,11 +134,12 @@ export function outsideVoiceCommand(ctx: TemplateContext, opts: OutsideCommandOp
   // Every other gate lets run-with-timeout resolve GSTACK_CODEX_EFFORT, then codex_effort, then this default.
   const effort = opts.reasoningEffort ?? 'high';
   const pinnedEffort = opts.gate === 'spec';
+  const runtimeSelection = ctx.skillName === 'autoplan' && v.id === 'codex';
   const provenance = v.id === 'codex' && opts.provenance;
-  const status = (s: string) => provenance ? `"OUTSIDE_STATUS: ${s} provider=${v.id} host=${ctx.host} $_OUTSIDE_ID"` : `'OUTSIDE_STATUS: ${s} provider=${v.id} host=${ctx.host}'`;
+  const status = (s: string) => runtimeSelection ? `"OUTSIDE_STATUS: ${s} provider=$_OUTSIDE_RUNNER host=${ctx.host}"` : provenance ? `"OUTSIDE_STATUS: ${s} provider=${v.id} host=${ctx.host} $_OUTSIDE_ID"` : `'OUTSIDE_STATUS: ${s} provider=${v.id} host=${ctx.host}'`;
   const effortFlag = pinnedEffort ? ` -c 'model_reasoning_effort="${effort}"'` : '';
   const codex = `codex exec - -C "$_REPO_ROOT" -s "${CODEX_SANDBOX_REF}" ${CODEX_MODEL_CONFIG_FLAG}${effortFlag} ${CODEX_WEB_SEARCH_FLAG} --json -o "$_OUTSIDE_TMP/text" <"$_OUTSIDE_INPUT"`;
-  const invocation = v.id === 'codex'
+  const defaultInvocation = v.id === 'codex'
     ? `${opts.role
       ? codexSelect('exec', `"${bin}/gstack-codex-probe"`, { budgetSecs: Math.ceil(opts.timeoutMs / 1000) })
       : `${codexSelect('exec', `"${bin}/gstack-codex-probe"`)}
@@ -132,6 +154,15 @@ cat "$_OUTSIDE_TMP/text" 2>/dev/null || tail -n 20 "$_OUTSIDE_TMP/events"`
 # Preserve session/usage/modelUsage from this JSON; multiple models have no invented primary.
 cat "$_OUTSIDE_TMP/result.json" || { [ "$_OUTSIDE_EXIT" -ne 0 ] || _OUTSIDE_EXIT=1; }
 bun --no-env-file --config=/dev/null -e 'const r=await Bun.file(process.argv[1]).json(); await Bun.write(process.argv[3],typeof r.stderr==="string"?r.stderr:""); if(r.status!=="completed" || typeof r.result!=="string" || !r.result.trim()) process.exit(1); await Bun.write(process.argv[2],r.result)' "$_OUTSIDE_TMP/result.json" "$_OUTSIDE_TMP/text" "$_OUTSIDE_TMP/stderr" || { [ "$_OUTSIDE_EXIT" -ne 0 ] || _OUTSIDE_EXIT=1; }`;
+  const invocation = runtimeSelection ? `_OUTSIDE_SELECTED=$("${bin}/gstack-outside-voice" select --host ${ctx.host}) || exit 1
+_OUTSIDE_RUNNER=\${_OUTSIDE_SELECTED#OUTSIDE_RUNNER: }
+if [ "$_OUTSIDE_RUNNER" = hermes ]; then
+  _OUTSIDE_EXIT=0
+  "${bin}/gstack-outside-voice" run --runner hermes --prompt "$_OUTSIDE_INPUT" --out "$_OUTSIDE_TMP/text" --gate review --timeout-ms ${opts.timeoutMs} >"$_OUTSIDE_TMP/events" 2>"$_OUTSIDE_TMP/stderr" || _OUTSIDE_EXIT=$?
+  cat "$_OUTSIDE_TMP/events"
+else
+${defaultInvocation}
+fi` : defaultInvocation;
   return `${outsideVoiceGuard(ctx)}
 ${runtimeRootPrelude(ctx)}
 _REPO_ROOT=$(git rev-parse --show-toplevel) || { echo 'ERROR: not in a git repo' >&2; exit 1; }
@@ -145,7 +176,7 @@ ${v.id === 'codex' && ctx.skillName === 'autoplan' ? `if [ "$_OUTSIDE_EXIT" -eq 
   "$_CODEX_PROBE" log-event codex_timeout "${Math.ceil(opts.timeoutMs / 1000)}" || true
   "$_CODEX_PROBE" log-hang autoplan 0 || true
 fi` : ''}
-cat "$_OUTSIDE_TMP/stderr" >&2 || { [ "$_OUTSIDE_EXIT" -ne 0 ] || _OUTSIDE_EXIT=1; }
+cat "$_OUTSIDE_TMP/stderr" >&2 || { [ "$_OUTSIDE_EXIT" -ne 0 ] || _OUTSIDE_EXIT=1; }${runtimeSelection ? `\nif [ "$_OUTSIDE_RUNNER" = hermes ] && [ "$_OUTSIDE_EXIT" -ne 0 ]; then exit "$_OUTSIDE_EXIT"; fi` : ''}
 _OUTSIDE_RC=0
 bun --no-env-file --config=/dev/null "${root}/lib/outside-review-result.ts" --label '${v.label} outside review' --exit "$_OUTSIDE_EXIT" --stderr "$_OUTSIDE_TMP/stderr" ${v.id === 'codex' ? '--events "$_OUTSIDE_TMP/events" ' : ''}${opts.purpose === 'design-direction' ? 'proposal' : opts.gate ?? 'review'} "$_OUTSIDE_TMP/text" || _OUTSIDE_RC=$?
 ${v.id === 'claude-code' ? '[ "$_OUTSIDE_RC" -eq 1 ] || cat "$_OUTSIDE_TMP/text" || exit 1\n' : ''}${provenance ? `_OUTSIDE_ID="model=$_CODEX_SEL family=$("${bin}/gstack-outside-voice" family "$_CODEX_SEL" 2>/dev/null || echo unknown)"\n` : ''}case "$_OUTSIDE_RC" in
@@ -256,8 +287,9 @@ export function outsideVoiceFailurePolicy(ctx: TemplateContext, opts: OutsideVoi
 
 export function outsideVoiceProvenance(ctx: TemplateContext, phase: string, opts: { skillIdNote?: string } = {}): string {
   const v = outsideVoiceFor(ctx);
+  const runtime = ctx.skillName === 'autoplan' && v.id === 'codex';
   const lead = opts.skillIdNote ?? 'Retain the historical review-log skill ID';
-  return `${lead}; add \`"host":"${ctx.host}","outside_provider":"${v.id}","outside_status":"completed|unavailable|disabled|skipped","phase":"${phase}"\`. Record differing attempt outcomes separately. \`source:"${v.id}"\` requires completed CLI output; native uses \`source:"in-host"\` (historical \`source:"claude"\`: native Claude). Availability/native fallback is not outside completion. Preserve all reported modelUsage; unknown model identity stays unknown.${v.id === 'codex' ? ' Under `GSTACK_CODEX_NO_SANDBOX=1` add `"codex_sandbox":"danger-full-access"`.' : ''}`;
+  return `${lead}; add \`"host":"${ctx.host}","outside_provider":"${runtime ? 'codex-cli|hermes' : v.id}","outside_status":"completed|unavailable|disabled|skipped","phase":"${phase}"\`. Record differing attempt outcomes separately. \`source:"${runtime ? 'codex|hermes' : v.id}"\` requires completed CLI output; native uses \`source:"in-host"\` (historical \`source:"claude"\`: native Claude). Availability/native fallback is not outside completion. Preserve all reported modelUsage; unknown model identity stays unknown.${runtime ? ' Use the actual run metadata for the provider/source. If Hermes changes the tree, discard its review and tag it `[hermes-unavailable: wrote to tree]`; do not stash or restore.' : ''}${v.id === 'codex' ? ' Under `GSTACK_CODEX_NO_SANDBOX=1` add `"codex_sandbox":"danger-full-access"`.' : ''}`;
 }
 
 export function generateOutsideVoiceRouting(ctx: TemplateContext): string {

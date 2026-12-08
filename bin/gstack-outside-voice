@@ -25,7 +25,7 @@ import * as path from 'node:path';
 import { EXIT, exitTableHelp } from '../lib/headless-artifacts';
 import { RESULT_FORMAT_HEADER } from '../lib/autoplan-reconcile';
 import { findingsLabel, type OutsideGate } from '../lib/outside-review-result';
-import { RUNNER_IDS, createRunner, familyConflict, modelFamily, outsideStatusLine, promptOutputClash, runnerTable, selectRunner, type RunnerId } from '../lib/outside-voice-runner';
+import { RUNNER_IDS, createRunner, familyConflict, modelFamily, outsideRunnerForConfig, outsideStatusLine, promptOutputClash, runnerTable, selectRunner, type RunnerId } from '../lib/outside-voice-runner';
 import { initializeWindowsReviewJob } from '../lib/claude-code-windows-job';
 import { outsideConsent } from '../lib/outside-consent';
 import { apiTimeoutMs } from '../lib/outside-voice-api';
@@ -39,10 +39,12 @@ const HELP = `gstack-outside-voice — one outside voice, three runners (docs/un
       [--fallback <r>] [--gate review|structured|spec|proposal|autoplan] [--timeout-ms N] [--max-tokens N] [--cwd <dir>]
       [--pass <name>] [--effort <level>] [--append-diff <base>] [--show] [--json]
   runners [--model <id>] [--json]        the runner table: id, capabilities, available here
+  select [--host <h>] [--check]           fork: OUTSIDE_RUNNER from outside_voice (auto|codex|hermes)
   family <model-id>                      print the model family (anthropic, openai, google, ...)
 
-Runners: codex-cli (repository review via codex exec), api (supplied-input review via
-OPENAI_API_KEY/ANTHROPIC_API_KEY; needs --model), host-subagent (binds --result from a
+Runners: codex-cli (repository review via codex exec), hermes (profile-bound review with a
+working-tree write guard), api (supplied-input review via OPENAI_API_KEY/ANTHROPIC_API_KEY;
+needs --model), host-subagent (binds --result from a
 cross-family subagent the host ran; needs --model). --max-tokens caps the api runner's output
 (Anthropic default 16384; its default time limit grows with it); a response cut off at the limit
 is unavailable (truncated). --pass names the review pass on the status line (pass=<name>);
@@ -123,6 +125,18 @@ async function main(argv: string[]): Promise<number> {
     const model = rest[0];
     if (!model) return usage('family needs <model-id>');
     process.stdout.write(`${modelFamily(model)}\n`);
+    return EXIT.ok;
+  }
+  if (cmd === 'select') {
+    const selected = outsideRunnerForConfig(process.env, flag(rest, '--host') ?? 'claude');
+    if (rest.includes('--check')) {
+      const available = createRunner(selected).available({ env: process.env });
+      if (!available.ok) {
+        process.stderr.write(`outside voice ${selected} unavailable: ${available.reason}\n`);
+        return EXIT.refused;
+      }
+    }
+    process.stdout.write(`OUTSIDE_RUNNER: ${selected}\n`);
     return EXIT.ok;
   }
   if (cmd === 'runners') {

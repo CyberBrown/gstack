@@ -230,6 +230,11 @@ CONFIG_HEADER='# gstack configuration — edit freely, changes take effect on ne
 #                           #   GSTACK_HARNESS_START_HOOK=1|0 overrides it. Docs: docs/hosts.md
 #
 # ─── Advanced ────────────────────────────────────────────────────────
+# outside_voice: auto       # /autoplan outside reviewer: auto | codex | hermes.
+#                           #   auto/codex retain the upstream Codex lane; hermes uses the
+#                           #   profile below. GSTACK_OUTSIDE_VOICE overrides per run.
+# hermes_profile: gstack-reviewer  # Plain Hermes profile name. GSTACK_HERMES_PROFILE
+#                           #   overrides per run. The profile must leave the tree unchanged.
 # codex_reviews: enabled    # Outside review (Codex or Claude Code by harness): sends
 #                           #   the review prompt and repository content to that model.
 #                           #   enabled (default; the first send prints a notice once):
@@ -355,6 +360,8 @@ lookup_default() {
     plan_mode_preamble) echo "on" ;; # on | off — off drops the plan-mode preamble on the next ./setup (#3168)
     operational_learnings) echo "on" ;; # on | off — off stops ~/.gstack operational learning writes and omits those prompt sections on the next ./setup (#5041)
     claude_loadout) echo "lean" ;; # a modules/loadouts.json name — written by ./setup --loadout (docs/loadouts.md)
+    outside_voice) echo "auto" ;; # auto | codex | hermes — /autoplan's selected outside reviewer
+    hermes_profile) echo "gstack-reviewer" ;; # plain Hermes profile name for outside_voice=hermes
     codex_reviews) echo "enabled" ;;
     autoplan_shadow) echo "off" ;; # on | off — autoplan shadow mode, fixed at each run's first next (lib/autoplan-shadow.ts)
     autoplan_shadow_model) echo "claude-opus-5-5" ;; # the shadow decider's model; needs a lib/pricing.ts row and its family's API key
@@ -937,6 +944,15 @@ $_gstack_legacy_root"
       echo "Warning: timeline_stop_hook '$VALUE' not recognized. Valid values: yes, no. Using yes." >&2
       VALUE="yes"
     fi
+    if [ "$KEY" = "outside_voice" ]; then
+      case "$VALUE" in auto|codex|hermes) ;; *)
+        echo "Error: outside_voice '$VALUE' not recognized. Valid values: auto, codex, hermes. Existing value left unchanged." >&2
+        exit 1 ;; esac
+    fi
+    if [ "$KEY" = "hermes_profile" ] && ! printf '%s' "$VALUE" | LC_ALL=C grep -qE '^[A-Za-z0-9_.-]{1,64}$'; then
+      echo "Error: hermes_profile must be a plain 1-64 character profile name (letters, digits, dot, underscore, hyphen). Existing value left unchanged." >&2
+      exit 1
+    fi
     # codex_reviews controls workflow outside CLI calls. Unlike the warn-and-default keys above,
     # an invalid value is REJECTED and the existing setting is left unchanged — a typo
     # must never silently flip the switch and turn paid Codex calls on or off.
@@ -1242,7 +1258,7 @@ $_gstack_legacy_root"
     report_root_disagreement
     for KEY in proactive telemetry auto_upgrade update_check update_channel \
                skill_prefix skill_packs skill_includes explain_level plan_mode_preamble operational_learnings claude_loadout \
-               codex_reviews autoplan_shadow autoplan_shadow_model gstack_contributor skip_eng_review workspace_root \
+               outside_voice hermes_profile codex_reviews autoplan_shadow autoplan_shadow_model gstack_contributor skip_eng_review workspace_root \
                artifacts_sync_mode artifacts_sync_mode_prompted artifacts_sync_removals plan_tune_hooks \
                timeline_stop_hook design_detector design_detector_install_prompted memorable_recall \
                browse_extension_id ship_measure_rule_trials ship_measure_behavior_panels \
@@ -1268,7 +1284,7 @@ $_gstack_legacy_root"
     echo "# gstack-config defaults"
     for KEY in proactive telemetry auto_upgrade update_check update_channel \
                skill_prefix skill_packs skill_includes explain_level plan_mode_preamble operational_learnings claude_loadout \
-               codex_reviews autoplan_shadow autoplan_shadow_model gstack_contributor skip_eng_review workspace_root \
+               outside_voice hermes_profile codex_reviews autoplan_shadow autoplan_shadow_model gstack_contributor skip_eng_review workspace_root \
                artifacts_sync_mode artifacts_sync_mode_prompted artifacts_sync_removals plan_tune_hooks \
                timeline_stop_hook design_detector design_detector_install_prompted memorable_recall \
                browse_extension_id ship_measure_rule_trials ship_measure_behavior_panels \
