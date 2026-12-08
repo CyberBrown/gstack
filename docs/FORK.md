@@ -71,6 +71,45 @@ toolset. That toolset is not guaranteed read-only, so the runner also compares
 changed tree discards the review and remains untouched for human inspection.
 No live Hermes call is part of the free test suite.
 
+## Post-merge branch retirement (OPS-04)
+
+This is blocked until the sync PR has merged and Chris has chosen the new
+trunk name. No remote operation is part of the M2 code change. A human with the
+approved credentials must first read current state; the clone's cached remote
+refs are not proof of the live repository:
+
+```bash
+repo=CyberBrown/gstack
+gh api "repos/$repo" --jq '.default_branch'
+gh api "repos/$repo/branches" --paginate --jq '.[] | [.name, .commit.sha] | @tsv'
+gh api "repos/$repo/git/ref/heads/main" --jq '.object.sha'
+gh api "repos/$repo/git/ref/heads/chris/autoplan-hermes-voice" --jq '.object.sha'
+gh api "repos/$repo/git/ref/heads/fix/sessionstart-anchor" --jq '.object.sha'
+```
+
+Confirm that the merged current default contains the accepted sync commit and
+that no installation still depends on the two feature branches. Stop if any ref
+or the current default differs from what was reviewed.
+
+For the recommended name `main`, retire the known stale mirror first. Its
+reviewed M2 starting SHA was `eaef89ed29be09c0fabd4f831ea6aaf720055167`; stop
+if the live ref differs. Then rename the merged default, which preserves its
+history and moves GitHub's default-branch setting atomically:
+
+```bash
+old=<current-default-branch>
+old_encoded=${old//\//%2F}
+gh api -X DELETE "repos/$repo/git/refs/heads/main"
+gh api -X POST "repos/$repo/branches/$old_encoded/rename" -f new_name=main
+gh api -X DELETE "repos/$repo/git/refs/heads/chris/autoplan-hermes-voice"
+gh api -X DELETE "repos/$repo/git/refs/heads/fix/sessionstart-anchor"
+gh api "repos/$repo" --jq '.default_branch'
+```
+
+If Chris chooses a name other than `main`, do not run the stale-`main` deletion
+or rename as written; substitute the chosen branch only after reviewing the
+current refs. Never perform any of these operations on garrytan/gstack.
+
 ## Sync and verification
 
 1. Fetch `upstream` over public HTTPS and confirm its push URL is disabled.
