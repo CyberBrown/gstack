@@ -7,7 +7,7 @@
  *
  * Flow:
  *   1. Parse command + flags from argv
- *   2. Resolve auth (~/. gstack/openai.json → OPENAI_API_KEY → guided setup)
+ *   2. Resolve auth (OpenBao → OPENAI_API_KEY → setup instructions)
  *   3. Execute command (API call → write PNG/HTML)
  *   4. Print result JSON to stdout
  */
@@ -18,7 +18,7 @@ import { checkCommand } from "./check";
 import { compare } from "./compare";
 import { variants } from "./variants";
 import { iterate } from "./iterate";
-import { resolveApiKey, saveApiKey } from "./auth";
+import { resolveApiKey } from "./auth";
 import { extractDesignLanguage, updateDesignMd } from "./memory";
 import { diffMockups, verifyAgainstMockup } from "./diff";
 import { evolve } from "./evolve";
@@ -60,7 +60,7 @@ function printUsage(): void {
     console.log(`  ${name.padEnd(12)} ${info.description}`);
     console.log(`  ${"".padEnd(12)} ${info.usage}`);
   }
-  console.log("\nAuth: ~/.gstack/openai.json or OPENAI_API_KEY env var");
+  console.log("\nAuth: OpenBao via claude-bao or OPENAI_API_KEY env var");
   console.log("Setup: $D setup");
 }
 
@@ -69,24 +69,12 @@ async function runSetup(): Promise<void> {
   if (existing) {
     console.log("Existing API key found. Running smoke test...");
   } else {
-    console.log("No API key found. Please enter your OpenAI API key.");
-    console.log("Get one at: https://platform.openai.com/api-keys");
-    console.log("(Needs image generation permissions)\n");
-
-    // Read from stdin
-    process.stdout.write("API key: ");
-    const reader = Bun.stdin.stream().getReader();
-    const { value } = await reader.read();
-    reader.releaseLock();
-    const key = new TextDecoder().decode(value).trim();
-
-    if (!key || !key.startsWith("sk-")) {
-      console.error("Invalid key. Must start with 'sk-'.");
-      process.exit(1);
-    }
-
-    saveApiKey(key);
-    console.log("Key saved to ~/.gstack/openai.json (0600 permissions).");
+    console.log("No API key found. Store api_key in OpenBao at gstack/openai.");
+    console.log("Set GSTACK_OPENAI_BAO_PATH for a different OpenBao path,");
+    console.log("or set OPENAI_API_KEY environment variable.");
+    console.log("Get a key at: https://platform.openai.com/api-keys");
+    console.log("(Needs image generation permissions)");
+    process.exit(1);
   }
 
   // Smoke test
