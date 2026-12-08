@@ -90,6 +90,22 @@ describe('gstack-codex-probe: auth probe', () => {
     expect([injected.stdout.trim(), injected.status]).toEqual(['AUTH_FAILED', 1]);
   });
 
+  test('the lane key counts only when its selected profile file exists', () => {
+    const home = tempHome();
+    try {
+      const codexHome = path.join(home, '.codex');
+      fs.mkdirSync(codexHome, { recursive: true });
+      const env = { CODEX_HOME: codexHome, GSTACK_LLM_API_KEY: 'sk-test' };
+      const missing = runProbe({ snippet: '_gstack_codex_auth_probe', env, home });
+      expect([missing.stdout.trim(), missing.status]).toEqual(['AUTH_FAILED', 1]);
+      fs.writeFileSync(path.join(codexHome, 'gstack.config.toml'), 'model = "pro"\n');
+      const present = runProbe({ snippet: '_gstack_codex_auth_probe', env, home });
+      expect([present.stdout.trim(), present.status]).toEqual(['AUTH_OK', 0]);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test('CODEX_API_KEY set → AUTH_OK', () => {
     const home = tempHome();
     try {

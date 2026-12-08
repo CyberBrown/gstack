@@ -272,7 +272,7 @@ Review skills load at each phase entry; starting the full pipeline with auto-dec
 ```bash
 
 if ! _OUTSIDE_CFG=$("$HOME/.claude/skills/gstack/bin/gstack-config" get --stored codex_reviews) || [ "$_OUTSIDE_CFG" = disabled ]; then
-  echo 'CODEX_MODE: disabled'
+  _CODEX_MODE=disabled
 elif ( # GSTACK_ACTIVE_HOST names the harness, never the model.
 if { [ -n "${CODEX_THREAD_ID:-}" ] || [ -n "${CODEX_SANDBOX:-}" ] || [ "${GSTACK_ACTIVE_HOST:-}" = codex ]; }; then
   echo 'Codex outside review unavailable: harness mismatch; no outside process started. Missing coverage.' >&2
@@ -286,13 +286,14 @@ fi
 ); then
   if _OUTSIDE_SELECTED=$("$HOME/.claude/skills/gstack/bin/gstack-outside-voice" select --host claude --check); then
     echo "$_OUTSIDE_SELECTED"
-    echo 'CODEX_MODE: ready'
+    _CODEX_MODE=ready
   else
-    echo 'CODEX_MODE: not_installed'
+    _CODEX_MODE=not_installed
   fi
 else
-  echo 'CODEX_MODE: under_current_harness'
+  _CODEX_MODE=under_current_harness
 fi
+echo "CODEX_MODE: $_CODEX_MODE"
 ```
 
 The historical `CODEX_MODE` variable describes the selected outside voice. `OUTSIDE_RUNNER: hermes` means Hermes takes this call: read the outside-voice label as Hermes and preserve that provider in the phase record. Disabled skips only the outside CLI and retains the native pass. A missing or broken selected CLI is missing outside coverage; never substitute another external provider.

@@ -13,6 +13,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createRunner, familyConflict, modelFamily, runnerTable, selectRunner, usageFromEvents } from '../lib/outside-voice-runner';
 import { RESULT_FORMAT } from '../lib/autoplan-prompts';
+import { codexProfile } from '../lib/codex-profile';
 
 const ROOT = path.resolve(import.meta.dir, '..');
 const BIN = path.join(ROOT, 'bin', 'gstack-outside-voice');
@@ -150,8 +151,8 @@ echo "CODEX_SANDBOX: read-only"
 `, { mode: 0o755 });
     fs.writeFileSync(path.join(fakeBin, 'codex'), `#!/usr/bin/env bash
 # fake codex exec: records argv, reads stdin, writes the -o file and emits events on stdout
+if [ -n "\${FAKE_ARGV_SINK:-}" ]; then printf '%s\\n' "$@" > "$FAKE_ARGV_SINK"; fi
 out=""; while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; esac; shift; done
-printf '%s\\n' "$FAKE_ARGV_SINK" >/dev/null
 cat >"$out.prompt"
 if [ -n "\${FAKE_CODEX_SLEEP:-}" ]; then sleep "$FAKE_CODEX_SLEEP"; fi
 if [ -n "\${FAKE_CODEX_EVENTS:-}" ]; then cat "$FAKE_CODEX_EVENTS"; printf '%s\\n' "\${FAKE_CODEX_STDERR:-}" >&2; : >"$out"; exit 1; fi
@@ -177,6 +178,29 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1200,"output_tokens":340}
     expect(fs.readFileSync(`${out}.last-message.prompt`, 'utf8')).toBe(fs.readFileSync(promptFile, 'utf8'));
     expect(fs.readFileSync(out, 'utf8')).toBe(REVIEW);
     expect(usageFromEvents('{"usage":{"input_tokens":5}}\nnot json\n')).toEqual({ input_tokens: 5, usd: 'unknown' });
+  });
+
+  test('the profile flag is absent without its file and present with it', async () => {
+    const review = path.join(TMP, 'profile-review.md');
+    fs.writeFileSync(review, REVIEW);
+    const codexHome = path.join(TMP, 'profile-codex-home');
+    fs.mkdirSync(codexHome, { recursive: true });
+    const argvFile = path.join(TMP, 'profile-argv');
+    const runWithProfile = async (name: string) => createRunner('codex-cli').run({
+      promptFile, outFile: path.join(TMP, `${name}.md`), model: 'gpt-5.5', timeoutMs: 30_000, cwd: ROOT, gate: 'review',
+      env: { ...cleanEnv(fakeBin), CODEX_HOME: codexHome, FAKE_CODEX_REVIEW: review, FAKE_ARGV_SINK: argvFile }, binDir: gstackBin,
+    });
+    expect((await runWithProfile('without-profile')).status).toBe('completed');
+    expect(fs.readFileSync(argvFile, 'utf8').split('\n')).not.toContain('-p');
+    expect(codexProfile({ CODEX_HOME: codexHome }).args).toEqual([]);
+
+    fs.writeFileSync(path.join(codexHome, 'gstack.config.toml'), 'model = "pro"\n');
+    expect((await runWithProfile('with-profile')).status).toBe('completed');
+    expect(fs.readFileSync(argvFile, 'utf8').trim().split('\n').slice(0, 3)).toEqual(['-p', 'gstack', 'exec']);
+    expect(codexProfile({ CODEX_HOME: codexHome }).args).toEqual(['-p', 'gstack']);
+    fs.writeFileSync(path.join(codexHome, 'custom.config.toml'), 'model = "pro"\n');
+    expect(codexProfile({ CODEX_HOME: codexHome, GSTACK_CODEX_PROFILE: 'custom' }).args).toEqual(['-p', 'custom']);
+    expect(() => codexProfile({ CODEX_HOME: codexHome, GSTACK_CODEX_PROFILE: '../escape' })).toThrow('plain');
   });
 
   test('the reviewer\'s own result file survives Codex\'s closing message (-o goes to a separate file)', async () => {

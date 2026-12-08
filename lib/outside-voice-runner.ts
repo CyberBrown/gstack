@@ -23,6 +23,7 @@ import { parseReceipt, RESULT_FORMAT_HEADER } from './autoplan-reconcile';
 import { CODEX_EFFORT_LEVELS } from './model-catalog';
 import { MODEL_FAMILIES } from './model-families';
 import { classifyOutsideReview, usageFromEvents, type OutsideGate, type OutsideReviewClassification, type TokenUsage } from './outside-review-result';
+import { codexProfile } from './codex-profile';
 import { killProcessTree } from './process-tree';
 import { runScriptSync } from './script-invocation';
 import { readConfigKey } from './state-root';
@@ -249,7 +250,7 @@ class CodexCliRunner implements OutsideRunner {
     fs.rmSync(req.outFile, { force: true });
     fs.rmSync(lastMessageFile, { force: true });
     const modelArgs = isSafeUnquotedCodexModel(selected) ? ['-c', `model=${selected}`] : ['--model', selected];
-    const argv = ['codex', 'exec', '-', '-C', req.cwd, '-s', sandbox, ...modelArgs, '-c', 'skills.include_instructions=false',
+    const argv = ['codex', ...codexProfile(env).args, 'exec', '-', '-C', req.cwd, '-s', sandbox, ...modelArgs, '-c', 'skills.include_instructions=false',
       '-c', `model_reasoning_effort=${effort}`, '-c', 'web_search=cached', '--json', '-o', lastMessageFile];
     this.child = Bun.spawn(argv, { cwd: req.cwd, env, stdin: new Blob([prompt]), stdout: Bun.file(eventsFile), stderr: Bun.file(stderrFile) });
     let timerFired = false;

@@ -123,10 +123,13 @@ _gstack_codex_auth_probe() {
   local _codex_home="${CODEX_HOME:-$HOME/.codex}"
   # Use `-n` which returns true only for non-empty non-whitespace. Bash's [ -n ]
   # alone allows whitespace; pair with a whitespace strip for robustness.
-  local _k1 _k2
+  local _k1 _k2 _lane_key _profile _profile_file=""
   _k1=$(printf '%s' "${CODEX_API_KEY:-}" | tr -d '[:space:]')
   _k2=$(printf '%s' "${OPENAI_API_KEY:-}" | tr -d '[:space:]')
-  if [ -n "$_k1" ] || [ -n "$_k2" ] || [ -f "$_codex_home/auth.json" ]; then
+  _lane_key=$(printf '%s' "${GSTACK_LLM_API_KEY:-}" | tr -d '[:space:]')
+  _profile="${GSTACK_CODEX_PROFILE:-gstack}"
+  case "$_profile" in ''|*[!A-Za-z0-9_.-]*) ;; *) _profile_file="$_codex_home/$_profile.config.toml" ;; esac
+  if [ -n "$_k1" ] || [ -n "$_k2" ] || [ -f "$_codex_home/auth.json" ] || { [ -n "$_lane_key" ] && [ -n "$_profile_file" ] && [ -f "$_profile_file" ]; }; then
     echo "AUTH_OK"
     return 0
   fi
@@ -432,19 +435,23 @@ _gstack_codex_model_probe() {
   # multi-line filesystem block on Linux — the signature then never matched
   # its own cache line and the cache missed on every read. BSD stat rejects
   # `-c` cleanly, so GNU-first degrades correctly on macOS.
-  local _cfg_m _auth_m _auth_mode="" _bin _bin_m _sig
+  local _cfg_m _auth_m _prof_m _profile _auth_mode="" _bin _bin_m _sig
+  _profile="${GSTACK_CODEX_PROFILE:-gstack}"
   _cfg_m=$(stat -c %Y "$_codex_home/config.toml" 2>/dev/null || stat -f %m "$_codex_home/config.toml" 2>/dev/null || echo 0)
   _auth_m=$(stat -c %Y "$_codex_home/auth.json" 2>/dev/null || stat -f %m "$_codex_home/auth.json" 2>/dev/null || echo 0)
+  _prof_m=$(stat -c %Y "$_codex_home/$_profile.config.toml" 2>/dev/null || stat -f %m "$_codex_home/$_profile.config.toml" 2>/dev/null || echo 0)
   case "$_cfg_m" in ''|*[!0-9]*) _cfg_m=0 ;; esac
   case "$_auth_m" in ''|*[!0-9]*) _auth_m=0 ;; esac
+  case "$_prof_m" in ''|*[!0-9]*) _prof_m=0 ;; esac
   [ -n "$(printf '%s' "${CODEX_API_KEY:-}" | tr -d '[:space:]')" ] && _auth_mode="${_auth_mode}env-codex,"
   [ -n "$(printf '%s' "${OPENAI_API_KEY:-}" | tr -d '[:space:]')" ] && _auth_mode="${_auth_mode}env-openai,"
   [ -f "$_codex_home/auth.json" ] && _auth_mode="${_auth_mode}file,"
+  [ -n "$(printf '%s' "${GSTACK_LLM_API_KEY:-}" | tr -d '[:space:]')" ] && [ -f "$_codex_home/$_profile.config.toml" ] && _auth_mode="${_auth_mode}lane-profile,"
   _bin=$(command -v codex 2>/dev/null || echo none)
   _bin=$(readlink -f "$_bin" 2>/dev/null || printf '%s' "$_bin")
   _bin_m=$(stat -c %Y "$_bin" 2>/dev/null || stat -f %m "$_bin" 2>/dev/null || echo 0)
   case "$_bin_m" in ''|*[!0-9]*) _bin_m=0 ;; esac
-  _sig=$(printf '%s\n' "$_model" "$_codex_home" "$_cfg_m" "$_auth_mode" "$_auth_m" "$_bin" "$_bin_m" | cksum | tr -d ' ')
+  _sig=$(printf '%s\n' "$_model" "$_codex_home" "$_cfg_m" "$_profile" "$_prof_m" "$_auth_mode" "$_auth_m" "$_bin" "$_bin_m" | cksum | tr -d ' ')
   local _now
   _now=$(date +%s 2>/dev/null || echo 0)
   local _docs="https://github.com/garrytan/gstack/blob/main/docs/troubleshooting.md"
@@ -790,7 +797,16 @@ _gstack_codex_timeout_wrapper() {
   local _duration="$1"
   shift
   local _grace="${_GSTACK_CODEX_KILL_AFTER:-10}"
-  local _to _rc _start _left
+  local _to _rc _start _left _codex_bin _profile _profile_file
+  if [ "${1##*/}" = "codex" ] && { [ "${2:-}" = "exec" ] || [ "${2:-}" = "review" ]; }; then
+    _profile="${GSTACK_CODEX_PROFILE:-gstack}"
+    case "$_profile" in ''|*[!A-Za-z0-9_.-]*) echo "gstack: GSTACK_CODEX_PROFILE must be a plain 1-64 character profile name; no Codex call was made." >&2; return 1 ;; esac
+    _profile_file="${CODEX_HOME:-$HOME/.codex}/$_profile.config.toml"
+    if [ -f "$_profile_file" ]; then
+      _codex_bin="$1"; shift
+      set -- "$_codex_bin" -p "$_profile" "$@"
+    fi
+  fi
   case "${_CODEX_DEADLINE:-}" in
     ''|*[!0-9]*) ;;
     *) _left=$(( _CODEX_DEADLINE - $(date +%s 2>/dev/null || echo 0) ))

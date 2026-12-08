@@ -173,6 +173,27 @@ describe('codex model probe (#2477)', () => {
     }
   });
 
+  test('profile file controls -p and invalidates the cached probe', () => {
+    const f = makeFixture();
+    try {
+      expect(runProbe(f, 'ok').status).toBe(0);
+      expect(lastArgs(f)).not.toContain('-p gstack');
+      const profile = path.join(f.codexHome, 'gstack.config.toml');
+      fs.writeFileSync(profile, 'model = "gpt-5.4"\n');
+      expect(runProbe(f, 'ok').status).toBe(0);
+      expect(invocations(f)).toBe(2);
+      expect(lastArgs(f)).toContain('-p gstack');
+
+      fs.writeFileSync(profile, 'model = "gpt-5.5"\n');
+      const future = Date.now() / 1000 + 10;
+      fs.utimesSync(profile, future, future);
+      expect(runProbe(f, 'ok').status).toBe(0);
+      expect(invocations(f)).toBe(3);
+    } finally {
+      fs.rmSync(f.home, { recursive: true, force: true });
+    }
+  });
+
   test('model 400 -> MODEL_UNUSABLE with selected-model hints, exit 1, negative-cached', () => {
     const f = makeFixture();
     try {
