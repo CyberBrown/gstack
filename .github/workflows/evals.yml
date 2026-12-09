@@ -124,7 +124,7 @@ jobs:
       - name: Restore deps
         run: |
           if [ -d /opt/node_modules_cache ] && diff -q /opt/node_modules_cache/.package.json package.json >/dev/null 2>&1; then
-            cp -r /opt/node_modules_cache node_modules
+            cp -R /opt/node_modules_cache/. node_modules
           else
             bun install
           fi
