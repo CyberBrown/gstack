@@ -2,7 +2,7 @@
 name: gstack-upgrade
 version: 1.1.0
 description: |
-  Upgrade gstack to the latest version. Detects global vs vendored install,
+  Install a human-reviewed gstack release tag. Detects global vs vendored install,
   runs the upgrade, and shows what's new. Use when asked to "upgrade gstack",
   "update gstack", or "get latest version".
   Voice triggers (speech-to-text aliases): "upgrade the tools", "update the tools", "gee stack upgrade", "g stack upgrade".
@@ -37,7 +37,7 @@ _AUTO=""
 echo "AUTO_UPGRADE=$_AUTO"
 ```
 
-**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading gstack v{old} → v{new}..." and proceed directly to Step 2. If `./setup` fails during auto-upgrade, restore from backup (`.bak` directory) and warn the user: "Auto-upgrade failed — restored previous version. Run `/gstack-upgrade` manually to retry."
+**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading gstack v{old} → v{new}..." and proceed directly to Step 2. Step 4 still requires a configured, human-reviewed release tag; if none is configured, stop without fetching or installing. If `./setup` fails during auto-upgrade, restore from backup (`.bak` directory) and warn the user: "Auto-upgrade failed — restored previous version. Run `/gstack-upgrade` manually to retry."
 
 **Otherwise**, use AskUserQuestion:
 - Question: "gstack **v{new}** is available (you're on v{old}). Upgrade now?"
@@ -49,7 +49,7 @@ echo "AUTO_UPGRADE=$_AUTO"
 ```bash
 ~/.claude/skills/gstack/bin/gstack-config set auto_upgrade true
 ```
-Tell user: "Auto-upgrade enabled. Future updates will install automatically." Then proceed to Step 2.
+Tell user: "Auto-upgrade enabled. Only reviewed tags configured in `reviewed_tag` will install automatically." Then proceed to Step 2.
 
 **If "Not now":** Write snooze state with escalating backoff (first snooze = 24h, second = 48h, third+ = 1 week), then continue with the current skill. Do not mention the upgrade again.
 ```bash
@@ -116,7 +116,19 @@ Use the install directory from Step 2's output below:
 OLD_VERSION=$(cat "$INSTALL_DIR/VERSION" 2>/dev/null || echo "unknown")
 ```
 
-### Step 4: Upgrade
+### Step 4: Upgrade from a reviewed tag
+
+Never upgrade from `main`, another moving branch, or an unreviewed tag. First read the exact tag that a human reviewed with `/gstack-fork-sync` (or an equivalent supply-chain diff review):
+
+```bash
+REVIEWED_TAG=$("$INSTALL_DIR/bin/gstack-config" get reviewed_tag 2>/dev/null || true)
+if ! printf '%s\n' "$REVIEWED_TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
+  echo "ERROR: no valid reviewed_tag is configured. Review a release, then run:" >&2
+  echo "  $INSTALL_DIR/bin/gstack-config set reviewed_tag vX.Y.Z.W" >&2
+  exit 1
+fi
+REVIEWED_VERSION="${REVIEWED_TAG#v}"
+```
 
 Use the install type and directory detected in Step 2:
 
@@ -124,22 +136,33 @@ Use the install type and directory detected in Step 2:
 ```bash
 cd "$INSTALL_DIR"
 STASH_OUTPUT=$(git stash 2>&1)
-git fetch origin
-git reset --hard origin/main
+git fetch --no-tags origin "refs/tags/$REVIEWED_TAG"
+REVIEWED_COMMIT=$(git rev-parse FETCH_HEAD)
+if [ "$(git show "$REVIEWED_COMMIT:VERSION" | tr -d '[:space:]')" != "$REVIEWED_VERSION" ]; then
+  echo "ERROR: $REVIEWED_TAG does not contain VERSION $REVIEWED_VERSION" >&2
+  exit 1
+fi
+git merge --ff-only "$REVIEWED_COMMIT"
 ./setup
 ```
-If `$STASH_OUTPUT` contains "Saved working directory", warn the user: "Note: local changes were stashed. Run `git stash pop` in the skill directory to restore them."
+If the fast-forward fails because the fork has local commits, stop and run `/gstack-fork-sync`; do not reset them away. If `$STASH_OUTPUT` contains "Saved working directory", warn the user: "Note: local changes were stashed. Run `git stash pop` in the skill directory to restore them."
 
 **For vendored installs** (vendored, vendored-global):
 ```bash
 PARENT=$(dirname "$INSTALL_DIR")
 TMP_DIR=$(mktemp -d)
-git clone --depth 1 https://github.com/garrytan/gstack.git "$TMP_DIR/gstack"
+REVIEWED_REPO="${GSTACK_REVIEWED_REPO:-https://github.com/garrytan/gstack.git}"
+git clone --depth 1 --branch "$REVIEWED_TAG" "$REVIEWED_REPO" "$TMP_DIR/gstack"
+if [ "$(cat "$TMP_DIR/gstack/VERSION" | tr -d '[:space:]')" != "$REVIEWED_VERSION" ]; then
+  echo "ERROR: $REVIEWED_TAG does not contain VERSION $REVIEWED_VERSION" >&2
+  exit 1
+fi
 mv "$INSTALL_DIR" "$INSTALL_DIR.bak"
 mv "$TMP_DIR/gstack" "$INSTALL_DIR"
 cd "$INSTALL_DIR" && ./setup
 rm -rf "$INSTALL_DIR.bak" "$TMP_DIR"
 ```
+For a fork-only reviewed tag, set `GSTACK_REVIEWED_REPO` to the fork's HTTPS URL. Never put credentials in this variable.
 
 ### Step 4.5: Handle local vendored copy
 

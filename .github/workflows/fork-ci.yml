@@ -1,0 +1,45 @@
+name: Fork CI
+
+on:
+  pull_request:
+  push:
+    branches: [chris/remove-unused-hosts]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fork-ci:
+    name: fork-ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Configure git identity for test fixtures
+        run: |
+          git config --global user.email "fork-ci@gstack.test"
+          git config --global user.name "Fork CI"
+          git config --global init.defaultBranch main
+
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Generate host skill docs
+        run: bun run gen:skill-docs --host all
+
+      - name: Install Playwright Chromium
+        run: bunx --no-install playwright install chromium
+
+      - name: Run free tests
+        run: bun run test:free

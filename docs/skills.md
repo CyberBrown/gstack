@@ -23,6 +23,7 @@ Detailed guides for every gstack skill — philosophy, workflow, and examples.
 | [`/canary`](#canary) | **SRE** | Post-deploy monitoring loop. Watches for console errors, performance regressions, and page failures using the browse daemon. |
 | [`/benchmark`](#benchmark) | **Performance Engineer** | Baseline page load times, Core Web Vitals, and resource sizes. Compare before/after on every PR. Track trends over time. |
 | [`/cso`](#cso) | **Chief Security Officer** | OWASP Top 10 + STRIDE threat modeling security audit. Scans for injection, auth, crypto, and access control issues. |
+| [`/document-generate`](#document-generate) | **Technical Writer** | Generate missing documentation from scratch using the Diataxis framework. Works standalone or with `/document-release`. |
 | [`/document-release`](#document-release) | **Technical Writer** | Update all project docs to match what you just shipped. Catches stale READMEs automatically. |
 | [`/retro`](#retro) | **Eng Manager** | Team-aware weekly retro. Per-person breakdowns, shipping streaks, test health trends, growth opportunities. |
 | [`/browse`](#browse) | **QA Engineer** | Give the agent eyes. Real Chromium browser, real clicks, real screenshots. ~100ms per command. |
@@ -51,7 +52,8 @@ Detailed guides for every gstack skill — philosophy, workflow, and examples.
 | [`/unfreeze`](#safety--guardrails) | **Unlock** | Remove the /freeze boundary, allowing edits everywhere again. |
 | [`/open-gstack-browser`](#open-gstack-browser) | **GStack Browser** | Launch GStack Browser with sidebar, anti-bot stealth, auto model routing, cookie import, and Claude Code integration. Watch every action live. |
 | [`/setup-deploy`](#setup-deploy) | **Deploy Configurator** | One-time setup for `/land-and-deploy`. Detects your platform, production URL, and deploy commands. |
-| [`/gstack-upgrade`](#gstack-upgrade) | **Self-Updater** | Upgrade gstack to the latest version. Detects global vs vendored install, syncs both, shows what changed. |
+| [`/gstack-upgrade`](#gstack-upgrade) | **Self-Updater** | Install a human-reviewed release tag. Detects global vs vendored install, syncs both, shows what changed. |
+| [`/gstack-fork-sync`](#gstack-fork-sync) | **Fork Supply-Chain Reviewer** | Review an exact upstream tag, rebase fork changes, run free tests, and open a reviewed sync PR. |
 | [`/make-pdf`](#make-pdf) | **PDF Generator** | Turn any markdown file into a publication-quality PDF. Proper margins, page numbers, cover pages, clickable TOC. |
 
 ---
@@ -749,6 +751,14 @@ Claude: Running OWASP Top 10 + STRIDE security audit...
 
 ---
 
+## `/document-generate`
+
+This is my **documentation generator mode**.
+
+Use `/document-generate` when documentation is missing for a feature, module, or entire project. It uses the Diataxis framework to distinguish tutorials, how-to guides, reference material, and explanations, then creates the appropriate structured documentation. It can run standalone or be invoked by `/document-release` when a post-ship audit finds a coverage gap.
+
+---
+
 ## `/document-release`
 
 This is my **technical writer mode**.
@@ -1096,9 +1106,15 @@ Remove the `/freeze` boundary, allowing edits everywhere again. The hooks stay r
 
 ---
 
+## `/gstack-fork-sync`
+
+Sync a fork from an exact upstream release tag without executing unreviewed code. The skill checks fork-only remotes, reviews upstream changes for new network egress, hooks, package scripts, installers, telemetry fields, and CI changes, then rebases a `chore/upstream-sync-<tag>-<date>` branch. A dry run prints the review and planned PR without changing branches or contacting GitHub for mutations.
+
+After the review, it runs the frozen-lockfile install, free tests, and actionlint before opening a draft PR against the fork's default branch. Only a human merge can become a reviewed installation tag.
+
 ## `/gstack-upgrade`
 
-Keep gstack current with one command. It detects your install type (global at `~/.claude/skills/gstack` vs vendored in your project at `.claude/skills/gstack`), runs the upgrade, syncs both copies if you have dual installs, and shows you what changed.
+Install a human-reviewed gstack release tag with one command. It detects your install type (global at `~/.claude/skills/gstack` vs vendored in your project at `.claude/skills/gstack`), verifies the tag's `VERSION`, syncs both copies if you have dual installs, and shows you what changed. Configure `reviewed_tag` after `/gstack-fork-sync`; moving branches are never installation sources.
 
 ```
 You:   /gstack-upgrade
@@ -1116,7 +1132,7 @@ Claude: Current version: 0.7.4
         Upgraded to 0.8.2. Both global and project installs synced.
 ```
 
-Set `auto_upgrade: true` in `~/.gstack/config.yaml` to skip the prompt entirely — gstack upgrades silently at the start of each session when a new version is available.
+Set `auto_upgrade: true` in `~/.gstack/config.yaml` to skip the prompt for the configured `reviewed_tag`. If no valid reviewed tag is configured, automatic upgrades remain stopped.
 
 ---
 

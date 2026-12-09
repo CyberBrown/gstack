@@ -296,10 +296,6 @@ async function runCodeImport(args: CliArgs): Promise<StageResult> {
   if (!root) {
     return { name: "code", ran: false, ok: true, duration_ms: 0, summary: "skipped (not in git repo)" };
   }
-  if (!gbrainAvailable()) {
-    return { name: "code", ran: false, ok: false, duration_ms: 0, summary: "skipped (gbrain CLI not in PATH)" };
-  }
-
   const sourceId = deriveCodeSourceId(root);
 
   if (args.mode === "dry-run") {
@@ -311,6 +307,10 @@ async function runCodeImport(args: CliArgs): Promise<StageResult> {
       summary: `would: gbrain sources add ${sourceId} --path ${root} --federated; gbrain sync --strategy code --source ${sourceId}; gbrain sources attach ${sourceId}`,
       detail: { source_id: sourceId, source_path: root, status: "skipped" },
     };
+  }
+
+  if (!gbrainAvailable()) {
+    return { name: "code", ran: false, ok: false, duration_ms: 0, summary: "skipped (gbrain CLI not in PATH)" };
   }
 
   // Step 0: Best-effort cleanup of pre-pathhash legacy source.

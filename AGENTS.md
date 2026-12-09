@@ -46,9 +46,11 @@ Invoke them by name (e.g., `/office-hours`).
 | `/land-and-deploy` | Merge the PR, wait for CI and deploy, verify production health. |
 | `/canary` | Post-deploy monitoring loop using the browse daemon. |
 | `/landing-report` | Read-only dashboard for the workspace-aware ship queue. |
+| `/document-generate` | Generate missing feature, module, or project documentation using Diataxis. |
 | `/document-release` | Update all docs to match what you just shipped. |
 | `/setup-deploy` | One-time deploy config detection (Fly.io, Render, Vercel, etc.). |
-| `/gstack-upgrade` | Update gstack to the latest version. |
+| `/gstack-upgrade` | Install a human-reviewed gstack release tag. |
+| `/gstack-fork-sync` | Review an upstream tag, rebase the fork, and open a sync PR. |
 
 ### Operational + memory
 

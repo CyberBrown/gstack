@@ -355,10 +355,9 @@ describe('host-config-export.ts CLI', () => {
     expect(exitCode).toBe(1);
   });
 
-  test('detect finds claude (since we are running in claude)', () => {
+  test.skipIf(!Bun.which('claude'))('detect finds claude when the Claude CLI is available', () => {
     const { stdout, exitCode } = run('detect');
     expect(exitCode).toBe(0);
-    // claude binary should be on PATH in this environment
     expect(stdout).toContain('claude');
   });
 

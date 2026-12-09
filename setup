@@ -227,7 +227,7 @@ if [ "$NEEDS_BUILD" -eq 1 ]; then
   log "Building browse binary..."
   (
     cd "$SOURCE_GSTACK_DIR"
-    bun install --frozen-lockfile 2>/dev/null || bun install
+    bun install --frozen-lockfile
     bun run build
   )
   # Safety net: write .version if build script didn't (e.g., git not available during build)
@@ -287,7 +287,7 @@ if [ "$NEEDS_AGENTS_GEN" -eq 1 ] && [ "$NEEDS_BUILD" -eq 0 ]; then
   log "Generating .agents/ skill docs..."
   (
     cd "$SOURCE_GSTACK_DIR"
-    bun install --frozen-lockfile 2>/dev/null || bun install
+    bun install --frozen-lockfile
     bun run gen:skill-docs --host codex
   )
 fi
@@ -300,17 +300,18 @@ if [ "$INSTALL_MUSE" -eq 1 ]; then
   log "Generating .agents/ skill docs (muse flavor)..."
   (
     cd "$SOURCE_GSTACK_DIR"
-    bun install --frozen-lockfile 2>/dev/null || bun install
+    bun install --frozen-lockfile
     bun run gen:skill-docs --host muse
   )
 fi
 
 # 2. Ensure Playwright's Chromium is available
 if ! ensure_playwright_browser; then
-  echo "Installing Playwright Chromium..."
+  echo "Installing locked dependencies and Playwright Chromium..."
   (
     cd "$SOURCE_GSTACK_DIR"
-    bunx playwright install chromium
+    bun install --frozen-lockfile
+    bunx --no-install playwright install chromium
   )
 
   if [ "$IS_WINDOWS" -eq 1 ]; then
@@ -321,15 +322,22 @@ if ! ensure_playwright_browser; then
       echo "  Install Node.js: https://nodejs.org/" >&2
       exit 1
     fi
-    echo "Windows detected — verifying Node.js can load Playwright..."
+    echo "Windows detected — verifying Node.js can load locked dependencies..."
     (
       cd "$SOURCE_GSTACK_DIR"
-      # Bun's node_modules already has playwright; verify Node can require it
-      node -e "require('playwright')" 2>/dev/null || npm install --no-save playwright
+      if ! node -e "require('playwright')" 2>/dev/null; then
+        echo "gstack setup failed: Node.js cannot load Playwright from node_modules." >&2
+        echo "  Run 'bun install --frozen-lockfile' and verify bun.lock is intact; do not install an ad-hoc copy." >&2
+        exit 1
+      fi
       # @ngrok/ngrok is externalized in server-node.mjs and resolved at runtime.
-      # Verify the platform-specific native binary is installed so /pair-agent
+      # Verify the lockfile-selected platform binary is installed so /pair-agent
       # tunnels don't fail later with a cryptic module-not-found error.
-      node -e "require('@ngrok/ngrok')" 2>/dev/null || npm install --no-save @ngrok/ngrok
+      if ! node -e "require('@ngrok/ngrok')" 2>/dev/null; then
+        echo "gstack setup failed: Node.js cannot load @ngrok/ngrok from node_modules." >&2
+        echo "  Run 'bun install --frozen-lockfile' on a supported platform; do not install an ad-hoc copy." >&2
+        exit 1
+      fi
     )
   fi
 fi

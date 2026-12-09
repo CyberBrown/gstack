@@ -17,10 +17,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    if: github.actor != 'github-actions[bot]'
+    if: github.repository == 'garrytan/gstack' && github.actor != 'github-actions[bot]'
     steps:
       - name: Checkout PR head
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 1
           ref: ${{ github.event.pull_request.head.sha }}
@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./bin/gstack-pr-title-rewrite.sh
-          VERSION=$(cat VERSION | tr -d '[:space:]')
+          VERSION=$(tr -d '[:space:]' < VERSION)
           NEW_TITLE=$(./bin/gstack-pr-title-rewrite.sh "$VERSION" "$OLD_TITLE")
           if [ "$NEW_TITLE" = "$OLD_TITLE" ]; then
             echo "Title already correct; no change."
