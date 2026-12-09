@@ -143,7 +143,9 @@ export function autoplanDualVoiceEvidence(transcript: unknown[], options: Autopl
     const edges = actual.slice(0, -body.length).split(harness);
     if (edges.length !== 2) return false;
     if (edges[0] && !edges[0].endsWith('\n') || edges[1] && !edges[1].startsWith('\n')) return false;
-    const assignments = code(options.commands.probe).split('\n').filter(line => line.startsWith('_CODEX_CFG='));
+    const assignments = code(options.commands.probe).split('\n').map(line =>
+      /(?:^|if ! )((?:_CODEX_CFG|_OUTSIDE_CFG)=\$\(.+?get (?:--stored )?codex_reviews.*?\))(?: \|\||$)/.exec(line)?.[1],
+    ).filter((line): line is string => !!line);
     if (assignments.length !== 1) return false;
     const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const separator = '(?:;[ \\t]*|\\n)';
@@ -151,7 +153,8 @@ export function autoplanDualVoiceEvidence(transcript: unknown[], options: Autopl
       const literal = `(?:'CODEX_MODE: ${mode}[A-Za-z0-9 .,:_()/=-]*'|"CODEX_MODE: ${mode}[A-Za-z0-9 .,:_()/=-]*")`;
       return `(?:echo ${literal}(?: >&2)?${separator}\\s*)?exit (?:0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])`;
     };
-    const condition = '\\[ "\\$_CODEX_CFG" =?= (?:"disabled"|\'disabled\'|disabled) \\]';
+    const variable = assignments[0]!.startsWith('_OUTSIDE_CFG=') ? '_OUTSIDE_CFG' : '_CODEX_CFG';
+    const condition = '\\[ "\\$' + variable + '" =?= (?:"disabled"|\'disabled\'|disabled) \\]';
     const cli = 'command -v codex >/dev/null 2>&1';
     const guard = (condition: string, operator: string, mode: string, negated = false) => {
       const exit = stop(mode);

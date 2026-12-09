@@ -102,6 +102,7 @@ Contribute to gstack itself: repository layout, host configs, browser internals,
 | [Contributor reference](CONTRIBUTOR_REFERENCE.md) | reference | Skill size budgets, egress receipts, skill linking and ownership, and redaction guard rules. |
 | [CHANGELOG and VERSION style](CHANGELOG_STYLE.md) | how-to | Versioning invariants, `changelog.d/<branch-slug>.md` fragment rules, and user-facing release-note style. |
 | [Adding a new host](ADDING_A_HOST.md) | how-to | Add and certify a new AI coding agent host using the declarative `hosts/` config system. |
+| [CyberBrown fork guide](FORK.md) | reference | Intentional fork delta, host and outside-voice configuration, upgrade verification, and protected post-merge operations. |
 | [Browser, sidebar, and server internals](BROWSER_INTERNALS.md) | reference | Internals of gstack's fallback `browse` daemon, GStack Browser, and Chrome sidebar extension. |
 | [Testing internals](TESTING_INTERNALS.md) | reference | Hermetic E2E environment keys, sharded test runners, flake ledger, mutation reports, and remote runners. |
 | [Test portfolio](TEST_PORTFOLIO.md) | reference | Coverage ownership map across unit, integration, detector, and E2E suites. |
