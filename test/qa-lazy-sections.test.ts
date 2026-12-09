@@ -166,7 +166,8 @@ describe('QA-only cross-host lazy rendering', () => {
       }
       const outside = generated.artifacts.filter(artifact => artifact.host === host.name && artifact.kind === 'section'
         && !/^(?:qa|qa-only|ship|plan-ceo-review|plan-eng-review|office-hours|design-review|review|autoplan)\//.test(artifact.relativePath)
-        && !/\/gstack-(?:qa(?:-only)?|ship|plan-ceo-review|plan-eng-review|office-hours|design-review|review|autoplan)\//.test(artifact.relativePath));
+        && !/\/gstack-(?:qa(?:-only)?|ship|plan-ceo-review|plan-eng-review|office-hours|design-review|review|autoplan)\//.test(artifact.relativePath)
+        && !(host.name === 'muse' && artifact.relativePath.includes('/gstack-plan-devex-review/')));
       expect(outside.length > 0).toBe(host.name === 'claude');
       // C4: ship and review are carved on every host; external pointers are relative to the installed skill.
       const ctx = context(host.name, 'ship');
@@ -496,7 +497,7 @@ describe('installed QA pointers', () => {
     }
   });
 
-  const installers = new Set(['claude', 'codex', 'factory', 'kiro', 'opencode', 'cursor']);
+  const installers = new Set(['claude', 'codex', 'copilot', 'agy', 'gemini', 'muse']);
   const helpers = [
     '_link_or_copy', '_print_windows_copy_note_once', '_link_skill_runtime_assets', '_gstack_link_target_abs', '_gstack_target_is_ours',
     '_gstack_generated_header', '_claude_entry_owned_strongly', '_claude_entry_is_ours', '_write_owned_marker',
@@ -506,9 +507,6 @@ describe('installed QA pointers', () => {
   ].map(setupFunction).join('\n')
     // Install-registry rows (setup's _setup_arm_* / _setup_row) are not under test here.
     + '\n_setup_arm_begin() { :; }\n_setup_arm_publish() { :; }\n_setup_row() { :; }';
-  const kiroStart = setup.indexOf('# 6. Install for Kiro CLI');
-  const kiroBlock = setup.slice(kiroStart, setup.indexOf('# 6b.', kiroStart));
-
   for (const host of ALL_HOST_CONFIGS) {
     for (const copy of process.platform === 'win32' ? [true] : [false, true]) {
       test(`${host.name} ${copy ? 'copies' : 'links'} resolve in global/local ${installers.has(host.name) ? 'setup installs' : 'rendered layouts (no setup arm)'}`, () => {
@@ -525,15 +523,16 @@ describe('installed QA pointers', () => {
         }
         const homes = [path.join(base, 'home', path.dirname(host.globalRoot)), path.join(base, 'repo', path.dirname(host.localSkillRoot))];
         if (host.name === 'codex') homes.push(path.join(base, 'custom-codex-home/skills'));
+        if (host.name === 'copilot') {
+          const patchNames = path.join(source, 'bin/gstack-patch-names');
+          put(patchNames, '#!/bin/sh\nexit 0\n');
+          fs.chmodSync(patchNames, 0o755);
+        }
         for (const registry of homes) {
           for (const prefix of host.name === 'claude' ? [0, 1] : [1]) {
             fs.mkdirSync(registry, { recursive: true });
             let install: string;
-            if (host.name === 'kiro') {
-              for (const file of ['bin/tool', 'lib/helper', 'browse/dist/browse', 'browse/bin/helper']) put(path.join(source, file), 'fixture');
-              for (const name of ['gstack', 'gstack-upgrade']) put(path.join(native, name, 'SKILL.md'), '<!-- AUTO-GENERATED from SKILL.md.tmpl -->\n<!-- Regenerate: bun run gen:skill-docs -->\n');
-              install = `INSTALL_KIRO=1\nKIRO_SKILLS="$REGISTRY"\n${kiroBlock}`;
-            } else if (installers.has(host.name)) {
+            if (installers.has(host.name)) {
               const name = `link_${host.name}_skill_dirs`;
               install = `${setupFunction(name)}\n${name} "$SOURCE_GSTACK_DIR" "$REGISTRY"`;
             } else {
@@ -600,67 +599,6 @@ describe('installed QA pointers', () => {
                 expectMentions(explorer, [['no', 'current-input', 'contracts']], 'explorer');
               } finally {
                 fs.renameSync(`${resolvedReport}.absent`, resolvedReport);
-              }
-            }
-            if (host.name === 'kiro') {
-              const templates = path.join(registry, 'gstack-qa/templates');
-              const report = path.join(templates, 'functional-report-template.md');
-              const sourceReport = path.join(native, 'gstack-qa/templates/functional-report-template.md');
-              for (const candidate of [templates, report, sourceReport]) {
-                expect(fs.realpathSync(candidate).startsWith(fs.realpathSync(base) + path.sep)).toBe(true);
-              }
-              const original = fs.readFileSync(sourceReport, 'utf8');
-              const custom = path.join(templates, 'custom.md');
-              fs.writeFileSync(custom, 'unrelated user template');
-              try {
-                const updated = original + '\nUpdated report instructions.\n';
-                fs.writeFileSync(sourceReport, updated);
-                if (!copy) {
-                  const previous = path.join(source, 'previous-report.md');
-                  fs.writeFileSync(previous, original);
-                  fs.unlinkSync(report);
-                  fs.symlinkSync(previous, report);
-                }
-                const refreshed = runInstall();
-                expect(refreshed.status, refreshed.stderr).toBe(0);
-                expect(fs.readFileSync(report, 'utf8')).toBe(updated);
-                expect(fs.readFileSync(custom, 'utf8')).toBe('unrelated user template');
-
-                fs.unlinkSync(report);
-                fs.writeFileSync(report, 'foreign authored report');
-                const fileCollision = runInstall();
-                expect(fileCollision.status, fileCollision.stderr).toBe(0);
-                expect(fileCollision.stderr).toContain('existing file is not gstack-managed');
-                expect(fs.readFileSync(report, 'utf8')).toBe('foreign authored report');
-
-                const foreign = fs.mkdtempSync(path.join(base, 'foreign-'));
-                const foreignReport = path.join(foreign, 'functional-report-template.md');
-                fs.writeFileSync(foreignReport, 'foreign link target');
-                fs.unlinkSync(report);
-                fs.symlinkSync(foreignReport, report);
-                const fileLinkCollision = runInstall();
-                expect(fileLinkCollision.status, fileLinkCollision.stderr).toBe(0);
-                expect(fileLinkCollision.stderr).toContain('file link is not gstack-managed');
-                expect(fs.readlinkSync(report)).toBe(foreignReport);
-                expect(fs.readFileSync(foreignReport, 'utf8')).toBe('foreign link target');
-
-                fs.renameSync(templates, `${templates}.saved`);
-                fs.symlinkSync(foreign, templates);
-                const directoryLinkCollision = runInstall();
-                expect(directoryLinkCollision.status, directoryLinkCollision.stderr).toBe(0);
-                expect(directoryLinkCollision.stderr).toContain('directory link is not gstack-managed');
-                expect(fs.readlinkSync(templates)).toBe(foreign);
-                expect(fs.readFileSync(foreignReport, 'utf8')).toBe('foreign link target');
-                expect(fs.readFileSync(`${templates}.saved/custom.md`, 'utf8')).toBe('unrelated user template');
-
-                fs.unlinkSync(templates);
-                fs.writeFileSync(templates, 'foreign file at templates directory');
-                const directoryFileCollision = runInstall();
-                expect(directoryFileCollision.status, directoryFileCollision.stderr).toBe(0);
-                expect(directoryFileCollision.stderr).toContain('existing entry is not a directory');
-                expect(fs.readFileSync(templates, 'utf8')).toBe('foreign file at templates directory');
-              } finally {
-                fs.writeFileSync(sourceReport, original);
               }
             }
           }

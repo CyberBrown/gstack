@@ -19,7 +19,7 @@ const RENDERED_SITES = [
   path.join(ROOT, 'ship', 'sections', 'review-army.md'),
   path.join(ROOT, 'test', 'fixtures', 'golden', 'claude-ship-SKILL.md'),
   path.join(ROOT, 'test', 'fixtures', 'golden', 'codex-ship-SKILL.md'),
-  path.join(ROOT, 'test', 'fixtures', 'golden', 'factory-ship-SKILL.md'),
+  path.join(ROOT, 'test', 'fixtures', 'golden', 'agy-ship-SKILL.md'),
 ];
 
 describe('/ship review fix loop (#2391)', () => {

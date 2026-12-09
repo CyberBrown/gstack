@@ -720,7 +720,7 @@ describe('implementation handoff recommendation', () => {
   test('known harnesses pass their native provider; other hosts get both; nothing switches the session', () => {
     expect(generateImplementationModelHandoff(ctxFor('autoplan', 'claude', HOST_PATHS.claude))).toContain('gstack-models" resolve --role implementation --provider anthropic`');
     expect(generateImplementationModelHandoff(ctxFor('spec', 'codex'))).toContain('resolve --role implementation --provider openai`');
-    const other = generateImplementationModelHandoff(ctxFor('plan-eng-review', 'kiro' as Host));
+    const other = generateImplementationModelHandoff(ctxFor('plan-eng-review', 'muse' as Host));
     expect(other).toContain('resolve --role implementation`');
     expect(other).toContain('one per provider');
     for (const text of [other]) {

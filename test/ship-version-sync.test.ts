@@ -654,7 +654,7 @@ test("/gstack-ship Qualify first names CANDIDATE_VERSION from the printed JSON",
 test("no /review or /gstack-ship queue block calls jq across generated docs and host goldens", () => {
   expectAbsent(extractQueueFence("review/sections/full-workflow.md", REVIEW_QUEUE_HEADING), [/\bjq\b/], "review/sections/full-workflow.md Step 3.4");
   expectAbsent(extractQueueFence("ship/sections/release-prep.md", SHIP_QUEUE_HEADING), [/\bjq\b/], "ship/sections/release-prep.md Step 12");
-  for (const host of ["claude", "agy", "codex", "factory"]) {
+  for (const host of ["claude", "agy", "codex"]) {
     const golden = `test/fixtures/golden/${host}-ship-SKILL.md`;
     const body = readFileSync(join(REPO_ROOT, golden), "utf8");
     if (body.includes(SHIP_QUEUE_HEADING)) {

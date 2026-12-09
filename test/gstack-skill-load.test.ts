@@ -639,7 +639,7 @@ describe('load-time injection in renders', () => {
   });
 
   test('other hosts keep the instruction text and inject nothing', () => {
-    for (const host of ['codex', 'factory', 'gbrain']) {
+    for (const host of ['codex', 'muse', 'gbrain']) {
       for (const tier of [1, 3]) {
         const ctx = { skillName: 'autoplan', tmplPath: 'autoplan/SKILL.md.tmpl', host, paths: HOST_PATHS[host], preambleTier: tier } as TemplateContext;
         const text = tier === 1 ? generatePreamble(ctx) : generateSkillPreamble(ctx);

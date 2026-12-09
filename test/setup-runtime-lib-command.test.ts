@@ -30,18 +30,6 @@ function extractFunction(name: string): string {
   return SETUP_SRC.slice(start, end + 2);
 }
 
-// The Kiro install is an inline block, not a function. Slice from the runtime
-// root assignment through the last runtime-asset link so the extracted code is
-// a complete statement list.
-function extractKiroBlock(): string {
-  const startAnchor = 'mkdir -p "$KIRO_GSTACK" "$KIRO_GSTACK/browse" "$KIRO_GSTACK/gstack-upgrade" "$KIRO_GSTACK/review"';
-  const endAnchor = '_link_or_copy "$SOURCE_GSTACK_DIR/supabase/config.sh" "$KIRO_GSTACK/supabase/config.sh"\n    fi';
-  const start = SETUP_SRC.indexOf(startAnchor);
-  const end = SETUP_SRC.indexOf(endAnchor, start);
-  if (start < 0 || end < 0) throw new Error('Could not locate the Kiro install block in setup');
-  return SETUP_SRC.slice(start, end + endAnchor.length);
-}
-
 interface CommandResult {
   buildStatus: number | null;
   buildStderr: string;
@@ -144,30 +132,33 @@ const HOST_ROOTS: Record<string, (sandbox: string) => { script: string; rootDir:
     ].join('\n'),
     rootDir: path.join(sandbox, 'home', '.codex', 'skills', 'gstack'),
   }),
-  factory: (sandbox) => ({
+  copilot: (sandbox) => ({
     script: [
-      extractFunction('create_factory_runtime_root'),
-      `create_factory_runtime_root "${ROOT}" "${sandbox}/home/.factory/skills/gstack"`,
+      extractFunction('create_copilot_runtime_root'),
+      `create_copilot_runtime_root "${ROOT}" "${sandbox}/home/.copilot/skills/gstack"`,
     ].join('\n'),
-    rootDir: path.join(sandbox, 'home', '.factory', 'skills', 'gstack'),
+    rootDir: path.join(sandbox, 'home', '.copilot', 'skills', 'gstack'),
   }),
-  opencode: (sandbox) => ({
+  agy: (sandbox) => ({
     script: [
-      extractFunction('create_opencode_runtime_root'),
-      `create_opencode_runtime_root "${ROOT}" "${sandbox}/home/.opencode/skills/gstack"`,
+      extractFunction('create_agy_runtime_root'),
+      `create_agy_runtime_root "${ROOT}" "${sandbox}/home/.gemini/antigravity-cli/skills/gstack"`,
     ].join('\n'),
-    rootDir: path.join(sandbox, 'home', '.opencode', 'skills', 'gstack'),
+    rootDir: path.join(sandbox, 'home', '.gemini', 'antigravity-cli', 'skills', 'gstack'),
   }),
-  kiro: (sandbox) => ({
+  gemini: (sandbox) => ({
     script: [
-      `HOME="${sandbox}/home"`,
-      `SOURCE_GSTACK_DIR="${ROOT}"`,
-      `KIRO_SKILLS="$HOME/.kiro/skills"`,
-      `KIRO_GSTACK="$KIRO_SKILLS/gstack"`,
-      `mkdir -p "$KIRO_SKILLS"`,
-      extractKiroBlock(),
+      extractFunction('create_gemini_runtime_root'),
+      `create_gemini_runtime_root "${ROOT}" "${sandbox}/home/.gemini/skills/gstack"`,
     ].join('\n'),
-    rootDir: path.join(sandbox, 'home', '.kiro', 'skills', 'gstack'),
+    rootDir: path.join(sandbox, 'home', '.gemini', 'skills', 'gstack'),
+  }),
+  muse: (sandbox) => ({
+    script: [
+      extractFunction('create_muse_runtime_root'),
+      `create_muse_runtime_root "${ROOT}" "${sandbox}/home/.config/muse/skills/gstack"`,
+    ].join('\n'),
+    rootDir: path.join(sandbox, 'home', '.config', 'muse', 'skills', 'gstack'),
   }),
 };
 

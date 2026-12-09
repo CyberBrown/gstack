@@ -69,7 +69,7 @@ fi
 echo "CODEX_MODE: $_CODEX_MODE"
 \`\`\`
 
-The historical \`CODEX_MODE\` variable describes the selected outside voice. \`OUTSIDE_RUNNER: hermes\` means Hermes takes this call: read the outside-voice label as Hermes and preserve that provider in the phase record. Disabled skips only the outside CLI and retains the native pass. A missing or broken selected CLI is missing outside coverage; never substitute another external provider.`;
+The historical \`CODEX_MODE\` variable describes the selected outside voice. \`OUTSIDE_RUNNER: hermes\` means Hermes takes this call: read the outside-voice label as Hermes and preserve that provider in the phase record. Disabled skips only the outside CLI and retains the native pass. A missing or broken selected CLI is missing outside coverage; never substitute another external provider.${opts.role ? ' Plan-review selection follows the [policy](https://github.com/garrytan/gstack/blob/main/docs/model-policy.md) model. If the role invocation rejects policy, auth or model selection, relay its reason and source-specific Repair/HINT lines, not a lower-priority setting; never infer quota from the review block\'s exit status.' : ''}`;
   }
   if (v.id === 'codex' && (opts.disabledBehavior === 'codex-only' || (opts.disabledBehavior === 'skip-all' && !opts.role))) {
     let preflight = outsideVoiceLabels(ctx, codexPreflight({ disabledBehavior: opts.disabledBehavior, nativeReview: opts.nativeReview, role: !!opts.role, nativeDispatched: opts.nativeDispatched, nativePassName: opts.nativePassName, nativeInlineSmallLowRisk: opts.nativeInlineSmallLowRisk }))

@@ -3,8 +3,7 @@
  *
  * On Windows, _link_or_copy installs REAL directory copies (no Developer
  * Mode symlinks). The skill-linking guards `[ -L "$target" ] || [ ! -e
- * "$target" ]` in link_codex_skill_dirs / link_factory_skill_dirs /
- * link_opencode_skill_dirs / create_agents_sidecar therefore skipped every
+ * "$target" ]` in the generated-host linkers / create_agents_sidecar therefore skipped every
  * re-run: `./setup --host codex` reported "gstack ready" but never refreshed
  * an already-installed SKILL.md after `git pull`. The fix bypasses the guard
  * when IS_WINDOWS=1 — _link_or_copy rm -rf's the destination first, so the
@@ -12,8 +11,8 @@
  *
  * The behavior fixture drives the REAL link_codex_skill_dirs /
  * create_agents_sidecar functions (extracted from setup) against a fake
- * install tree; the static block pins the bypass at all five guard sites so
- * factory/opencode can't silently regress.
+ * install tree; the static block pins the bypass at every retained host's
+ * guard site so a generated-host linker can't silently regress.
  */
 import { describe, test, expect } from 'bun:test';
 import { runBashScript } from './helpers/bash-script';
@@ -41,39 +40,36 @@ describe('setup: Windows re-run refresh — static guard sites (#2444)', () => {
       .split('\n')
       .filter((l) => /\[ -L "\$[A-Za-z_/${}.]+" \] \|\| \[ ! -e /.test(l) && !l.includes('IS_WINDOWS'));
     expect(bareGuards).toEqual([]);
-    expect(SETUP_SRC.split(WINDOWS_BYPASS).length - 1).toBeGreaterThanOrEqual(5);
+    expect(SETUP_SRC.split(WINDOWS_BYPASS).length - 1).toBeGreaterThanOrEqual(6);
   });
 
   test.each([
     'link_codex_skill_dirs',
-    'link_factory_skill_dirs',
-    'link_opencode_skill_dirs',
-    'link_cursor_skill_dirs',
+    'link_copilot_skill_dirs',
+    'link_agy_skill_dirs',
+    'link_gemini_skill_dirs',
+    'link_muse_skill_dirs',
     'create_agents_sidecar',
-    'create_cursor_sidecar',
   ])('%s bypasses the symlink-or-missing guard on Windows', (fn) => {
     expect(extractFn(fn)).toContain(WINDOWS_BYPASS);
   });
 
   // #2142 ownership census: the Windows bypass rm -rf's real dirs, so every
   // skill-dir installer must gate the replacement on provable gstack
-  // ownership, and every sidecar/runtime-root installer must refuse a
-  // user-owned root. A bypass without its gate deletes user data.
+  // ownership, and the sidecar installer must refuse a user-owned root.
+  // A bypass without its gate deletes user data.
   test.each([
     'link_codex_skill_dirs',
-    'link_factory_skill_dirs',
-    'link_opencode_skill_dirs',
-    'link_cursor_skill_dirs',
+    'link_copilot_skill_dirs',
+    'link_agy_skill_dirs',
+    'link_gemini_skill_dirs',
+    'link_muse_skill_dirs',
   ])('%s gates the Windows real-dir replacement on _owned_for_windows_refresh', (fn) => {
     expect(extractFn(fn)).toContain('_owned_for_windows_refresh "$target"');
   });
 
-  test.each([
-    'create_agents_sidecar',
-    'create_cursor_sidecar',
-    'create_cursor_runtime_root',
-  ])('%s refuses a user-owned root via _sidecar_root_user_owned', (fn) => {
-    expect(extractFn(fn)).toContain('_sidecar_root_user_owned');
+  test('create_agents_sidecar refuses a user-owned root via _sidecar_root_user_owned', () => {
+    expect(extractFn('create_agents_sidecar')).toContain('_sidecar_root_user_owned');
   });
 });
 

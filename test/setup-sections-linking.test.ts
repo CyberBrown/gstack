@@ -1,8 +1,8 @@
 /**
- * Static invariant: the two install targets that cherry-pick SKILL.md (Claude
- * prefixed dirs + Kiro) must ALSO install the sections/ subdir, or a carved
- * skill's runtime "Read sections/<name>.md" 404s. codex/factory/opencode link
- * the whole generated dir, so sections ride along for free there.
+ * Static invariant: Claude's prefixed install targets cherry-pick SKILL.md and
+ * must ALSO install the sections/ subdir, or a carved skill's runtime
+ * "Read sections/<name>.md" 404s. External hosts link the whole generated dir,
+ * so sections ride along for free there.
  *
  * Matches the repo's static-tripwire style (setup-windows-fallback,
  * cdp-session-cleanup). End-to-end "sections resolve in a temp install" runs in
@@ -35,15 +35,6 @@ describe('setup links sections/ for cherry-pick install targets', () => {
     const helper = fnBody(SETUP, '_link_skill_runtime_assets');
     expect(helper).toContain('_link_or_copy');
     expect(helper).not.toMatch(/\bln -s/);
-  });
-
-  test('Kiro per-skill loop installs native sections/* and preserves foreign files', () => {
-    // The native host render already carries Kiro paths/provider identity.
-    expect(SETUP).toMatch(/if \[ -d "\$skill_dir\/sections" \]/);
-    expect(SETUP).toMatch(/mkdir -p "\$target_dir\/sections"/);
-    expect(SETUP).toContain('$target_dir/sections/$(basename "$section_file")');
-    expect(SETUP).toContain('_link_or_copy "$section_file" "$section_dest"');
-    expect(SETUP).toContain('_gstack_generated_header "$section_dest"');
   });
 
   test('no raw ln introduced (windows-fallback invariant still holds)', () => {

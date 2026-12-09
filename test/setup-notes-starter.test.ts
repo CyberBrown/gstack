@@ -306,7 +306,7 @@ describe.skipIf(process.platform === 'win32')('./setup --init-notes and default 
 
     const projDir = path.join(tmp, 'proj');
     fs.mkdirSync(projDir, { recursive: true });
-    for (const host of ['slate', 'gbrain']) {
+    for (const host of ['gbrain']) {
       const infoHost = spawnSync('bash', [SETUP_SCRIPT, '--host', host, '--init-notes', projDir], {
         encoding: 'utf8',
         timeout: 10_000,

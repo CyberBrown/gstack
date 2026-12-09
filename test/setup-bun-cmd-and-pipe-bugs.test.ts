@@ -96,8 +96,8 @@ describe('setup: bun_cmd routing in link_*_skill_dirs (Windows non-ASCII path fi
     // so we only assert about the actual code path the bug fix touches.
     for (const fn of [
       'link_codex_skill_dirs',
-      'link_factory_skill_dirs',
-      'link_opencode_skill_dirs',
+      'link_copilot_skill_dirs',
+      'link_agy_skill_dirs',
     ]) {
       const start = SETUP_SRC.indexOf(`${fn}() {`);
       expect(start).toBeGreaterThan(-1);

@@ -17,12 +17,12 @@ describe.skipIf(process.platform === 'win32')('setup prunes unrecorded host rend
     const f = makeFixture();
     const src = makeSource(f, path.join(f.home, '.claude/skills/gstack'));
     await legacyRender(src);
-    fs.mkdirSync(path.join(f.home, '.factory/skills'), { recursive: true });
-    fs.symlinkSync(path.join(src, '.factory/skills/gstack-qa'), path.join(f.home, '.factory/skills/gstack-qa'));
+    fs.mkdirSync(path.join(f.home, '.copilot/skills'), { recursive: true });
+    fs.symlinkSync(path.join(src, '.copilot/skills/gstack-qa'), path.join(f.home, '.copilot/skills/gstack-qa'));
     setupOk(f, src);
-    expect(fs.readFileSync(path.join(src, '.gstack-installed-hosts'), 'utf8')).toEndWith('\nclaude\nfactory\n');
-    expect(skillFiles(path.join(src, '.factory')).length).toBeGreaterThan(40);
-    expect(fs.existsSync(path.join(f.home, '.factory/skills/gstack-qa/SKILL.md'))).toBe(true);
+    expect(fs.readFileSync(path.join(src, '.gstack-installed-hosts'), 'utf8')).toEndWith('\nclaude\ncopilot\n');
+    expect(skillFiles(path.join(src, '.copilot')).length).toBeGreaterThan(40);
+    expect(fs.existsSync(path.join(f.home, '.copilot/skills/gstack-qa/SKILL.md'))).toBe(true);
   }, 240_000);
 });
 
@@ -49,12 +49,12 @@ describe.skipIf(process.platform === 'win32')('gstack-upgrade migration prunes e
     const f = makeFixture();
     const src = makeSource(f, path.join(f.home, '.claude/skills/gstack'));
     await legacyRender(src);
-    put(path.join(src, '.opencode/skills/mine/SKILL.md'), 'no banner\n');
+    put(path.join(src, '.hermes/skills/mine/SKILL.md'), 'no banner\n');
     const r = migrate(f, src);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(fs.readFileSync(path.join(src, '.gstack-installed-hosts'), 'utf8')).toEndWith('\nclaude\n');
-    expect(skillFiles(src).filter(rel => rel.startsWith('.'))).toEqual(['.opencode/skills/mine/SKILL.md']);
-    expect(r.stdout).toContain('kept .opencode/skills/mine/SKILL.md: not proven generated');
+    expect(skillFiles(src).filter(rel => rel.startsWith('.'))).toEqual(['.hermes/skills/mine/SKILL.md']);
+    expect(r.stdout).toContain('kept .hermes/skills/mine/SKILL.md: not proven generated');
     expect(backups(f)).toHaveLength(1);
     const again = migrate(f, src);
     expect(again.status).toBe(0);

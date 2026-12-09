@@ -8,9 +8,9 @@
  *  - On CLAUDE and for QA on every host: {{SECTION:id}} emits a STOP-Read pointer to the generated section
  *    file (the skeleton), and the section .md is generated + installed separately.
  *  - Other skills on external hosts: {{SECTION:id}} INLINES the section template's content,
- *    so external hosts keep the full monolith ship skill (no section files, no
- *    host-portable-path problem). Inlined content keeps its own {{RESOLVER}}
- *    tokens, which the generator's multi-pass resolve expands.
+ *    except Muse's DevEx review, whose inlined form exceeds the generated-file
+ *    cap. Inlined content keeps its own {{RESOLVER}} tokens, which the
+ *    generator's multi-pass resolve expands.
  *
  * {{SECTION_INDEX:skill}} renders the situation→section table from the PASSIVE
  * manifest for lazy skills (empty for inlined skills). The manifest
@@ -29,12 +29,14 @@ export const QA_ASSET_BLOCKER = 'If missing or unreadable, report a QA setup blo
  * render would exceed SKILL_BYTE_CEILING inlined (C4, #2777), and design-review,
  * whose on-demand craft audit stays out of every skeleton (GSTA-92). */
 const CARVED_ON_EVERY_HOST = ['qa', 'qa-only', 'ship', 'plan-ceo-review', 'plan-eng-review', 'office-hours', 'design-review', 'review', 'autoplan'];
+const CARVED_ON_MUSE = ['plan-devex-review'];
 
 /** Hosts read at most this many UTF-8 bytes of one SKILL.md (~40K tokens). */
 export const SKILL_BYTE_CEILING = 160_000;
 
 export function usesLazySections(host: Host, skill: string): boolean {
-  return host === 'claude' || CARVED_ON_EVERY_HOST.includes(skill);
+  return host === 'claude' || CARVED_ON_EVERY_HOST.includes(skill)
+    || (host === 'muse' && CARVED_ON_MUSE.includes(skill));
 }
 
 /**

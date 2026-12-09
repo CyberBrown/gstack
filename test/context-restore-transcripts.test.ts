@@ -58,10 +58,10 @@ describe('context-restore carve: the transcript fallback', () => {
     const codex = generateTranscriptSources(ctx('codex'));
     expect(codex).toContain('| OpenAI Codex CLI | `~/.codex/sessions/');
     expect(codex).not.toContain('~/.claude/');
-    const cursor = generateTranscriptSources(ctx('cursor'));
-    expect(cursor).toContain('| Cursor | none |');
-    expect(cursor).not.toContain('~/.claude/');
-    for (const table of [claude, codex, cursor]) expect(table).toContain('| Capy (any model) | none |');
+    const muse = generateTranscriptSources(ctx('muse'));
+    expect(muse).toContain('| Muse Code | none |');
+    expect(muse).not.toContain('~/.claude/');
+    for (const table of [claude, codex, muse]) expect(table).toContain('| Capy (any model) | none |');
     expect(section).toMatch(/Capy[^\n]*say so and use the shared record and git/);
   });
 
@@ -98,10 +98,10 @@ describe('context-restore carve: the transcript fallback', () => {
 
   test('hosts with no declared store render a one-line none; Claude and Codex render their own discovery', () => {
     const ctx = (host: string) => ({ host, skillName: 'context-restore', paths: { binDir: '$GSTACK_BIN' } }) as never;
-    expect(generateTranscriptDiscovery(ctx('cursor'))).toContain('TRANSCRIPTS: none (Cursor declares no transcript store');
+    expect(generateTranscriptDiscovery(ctx('muse'))).toContain('TRANSCRIPTS: none (Muse Code declares no transcript store');
     expect(generateTranscriptDiscovery(ctx('claude'))).toContain('${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/');
     expect(generateTranscriptDiscovery(ctx('codex'))).toContain('${CODEX_HOME:-$HOME/.codex}/sessions');
-    for (const host of ['claude', 'codex', 'cursor']) expect(generateTranscriptDiscovery(ctx(host))).toContain('if [ -n "${GSTACK_CAPY:-}" ]');
+    for (const host of ['claude', 'codex', 'muse']) expect(generateTranscriptDiscovery(ctx(host))).toContain('if [ -n "${GSTACK_CAPY:-}" ]');
   });
 });
 

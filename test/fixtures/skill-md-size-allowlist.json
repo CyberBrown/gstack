@@ -8,12 +8,6 @@
     "codex/gstack-plan-devex-review": 105943,
     "copilot/gstack-plan-design-review": 100123,
     "copilot/gstack-plan-devex-review": 106163,
-    "cursor/gstack-plan-devex-review": 105441,
-    "factory/gstack-plan-design-review": 102487,
-    "factory/gstack-plan-devex-review": 108792,
-    "gemini/gstack-plan-devex-review": 105999,
-    "kiro/gstack-plan-devex-review": 105317,
-    "opencode/gstack-plan-devex-review": 105997,
-    "slate/gstack-plan-devex-review": 105379
+    "gemini/gstack-plan-devex-review": 105999
   }
 }

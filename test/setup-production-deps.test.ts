@@ -164,7 +164,7 @@ describe.skipIf(process.platform === 'win32')('setup installs production depende
     const direct = body.split('\n').filter((l) => directInstall.test(l) && !l.trim().startsWith('#'));
     expect(direct).toEqual([]);
     // The build, the Codex render and each host render install first.
-    expect(setup.match(/^\s+install_runtime_deps$/gm)?.length).toBeGreaterThanOrEqual(7);
+    expect(setup.match(/^\s+install_runtime_deps$/gm)?.length).toBeGreaterThanOrEqual(6);
     // Negative controls: the pre-GSTA-97 line and every other spelling of a direct install are caught.
     for (const line of [
       '    bun_cmd install --frozen-lockfile 2>/dev/null || bun_cmd install',

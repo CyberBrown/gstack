@@ -1,9 +1,10 @@
 /**
  * CI secret gate contract (R4/R9, fork port wave 2).
  *
- * .github/scripts/gate-secret-scan.mjs pipes a unified diff's ADDED lines
- * into bin/gstack-redact and enforces: HIGH fails (exit 1), MEDIUM is an
- * advisory count only (no human in CI to confirm, so it must never fail
+ * .github/scripts/gate-secret-scan.mjs batches a unified diff's ADDED lines
+ * at file boundaries, pipes them into bin/gstack-redact and enforces: HIGH
+ * fails (exit 1), MEDIUM is an advisory count only (no human in CI to confirm,
+ * so it must never fail
  * the check), clean passes. The workflow-level pathspec excludes keep the
  * planted-bug fixtures out of the diff entirely; this pins the script's
  * own exit contract with live subprocess runs.
@@ -35,6 +36,16 @@ describe("gate-secret-scan.mjs exit contract", () => {
     expect(r.out).toContain("0 high");
   });
 
+  test("clean multi-file additions larger than the scanner cap pass in batches", () => {
+    const line = `+${"a".repeat(8190)}\n`;
+    const r = scan(
+      `diff --git a/one.txt b/one.txt\n${line.repeat(1100)}`
+      + `diff --git a/two.txt b/two.txt\n${line.repeat(1100)}`,
+    );
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("0 high");
+  }, 60_000);
+
   // The planted PEM is assembled at runtime — header split included — so this
   // FILE never carries a live-format private key: the repo's own prepush
   // credential guard scans pushed diffs and (correctly) blocks any one-line
@@ -51,6 +62,18 @@ describe("gate-secret-scan.mjs exit contract", () => {
     expect(r.code).toBe(1);
     expect(r.out).toContain("1 high");
   });
+
+  test("a HIGH credential after the first batch still fails the gate", () => {
+    const line = `+${"a".repeat(8190)}\n`;
+    const r = scan(
+      `diff --git a/one.txt b/one.txt\n${line.repeat(1100)}`
+      + `diff --git a/two.txt b/two.txt\n${line.repeat(1100)}`
+      + `diff --git a/three.txt b/three.txt\n+${PEM_BEGIN}\n+${PLANTED_PEM_BODY}\n+${PEM_END}\n`,
+    );
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("1 high");
+    expect(r.out).not.toContain("fail-closed");
+  }, 60_000);
 
   test("removed lines and context are ignored — only additions are scanned", () => {
     const r = scan(
@@ -69,9 +92,9 @@ describe("gate-secret-scan.mjs exit contract", () => {
 });
 
 describe("gate-secret-scan.mjs fail-closed legs", () => {
-  test("oversize diff (report.oversize) fails the gate", () => {
-    // The script pins --max-bytes 16000000; bin/gstack-redact refuses to scan
-    // anything larger and reports oversize:true (fail-closed). The gate must
+  test("individually oversized file (report.oversize) fails the gate", () => {
+    // The script pins --max-bytes 16000000 and never splits a file;
+    // bin/gstack-redact reports oversize:true (fail-closed). The gate must
     // exit 1 rather than pass unscanned bytes. ~17MB of added lines guarantees
     // the joined additions exceed the cap.
     const line = `+${"a".repeat(8190)}\n`;

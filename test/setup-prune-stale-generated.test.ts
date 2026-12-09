@@ -99,10 +99,10 @@ describe('setup: _prune_stale_generated', () => {
       '"$AGENTS_DIR" "$CODEX_SKILLS"',
       // The Codex arm prunes the render it links from: the source's, or a per-install render (#1882).
       '"${_CODEX_RENDER_ROOT:-$SOURCE_GSTACK_DIR}/.agents/skills" "$CODEX_SKILLS"',
-      '"$SOURCE_GSTACK_DIR/.factory/skills" "$FACTORY_SKILLS"',
-      '"$SOURCE_GSTACK_DIR/.opencode/skills" "$OPENCODE_SKILLS"',
-      '"$SOURCE_GSTACK_DIR/.cursor/skills" "$CURSOR_SKILLS"',
-      '"$KIRO_DIR" "$KIRO_SKILLS"',
+      '"$SOURCE_GSTACK_DIR/.copilot/skills" "$COPILOT_SKILLS"',
+      '"$SOURCE_GSTACK_DIR/.agy/skills" "$AGY_SKILLS"',
+      '"$SOURCE_GSTACK_DIR/.gemini-cli/skills" "$GEMINI_SKILLS"',
+      '"$SOURCE_GSTACK_DIR/.muse/skills" "$MUSE_SKILLS"',
     ]) {
       expect(SETUP_SRC).toContain(`_prune_stale_generated "$SOURCE_GSTACK_DIR" ${site}`);
     }

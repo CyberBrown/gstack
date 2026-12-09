@@ -25,44 +25,44 @@ describe.skipIf(process.platform === 'win32')('setup prunes unrecorded host rend
   test('a legacy all-host render inside a Claude install: generated files backed up, user files kept, links handled', async () => {
     const f = makeFixture();
     const src = makeSource(f, path.join(f.home, '.claude/skills/gstack'));
+    const sourceSkillFiles = skillFiles(src).length;
     await legacyRender(src);
-    const before = skillFiles(src).length;
-    expect(before).toBeGreaterThan(600);
-    const customized = path.join(src, '.factory/skills/gstack-qa/SKILL.md');
+    expect(skillFiles(src).length).toBeGreaterThan(sourceSkillFiles);
+    const customized = path.join(src, '.copilot/skills/gstack-qa/SKILL.md');
     fs.appendFileSync(customized, '\nMy own QA note.\n');
-    put(path.join(src, '.factory/notes.md'), 'my notes, no banner\n');
-    put(path.join(src, '.kiro/skills/my-skill/SKILL.md'), '---\nname: my-skill\n---\nHand-written.\n');
-    fs.mkdirSync(path.join(src, '.cursor/skills/gstack'), { recursive: true });
-    fs.symlinkSync(path.join(src, 'bin'), path.join(src, '.cursor/skills/gstack/bin'));
+    put(path.join(src, '.copilot/notes.md'), 'my notes, no banner\n');
+    put(path.join(src, '.hermes/skills/my-skill/SKILL.md'), '---\nname: my-skill\n---\nHand-written.\n');
+    fs.mkdirSync(path.join(src, '.muse/skills/gstack'), { recursive: true });
+    fs.symlinkSync(path.join(src, 'bin'), path.join(src, '.muse/skills/gstack/bin'));
     fs.mkdirSync(path.join(f.dir, 'outside'));
-    fs.symlinkSync(path.join(f.dir, 'outside'), path.join(src, '.cursor/skills/gstack/elsewhere'));
+    fs.symlinkSync(path.join(f.dir, 'outside'), path.join(src, '.muse/skills/gstack/elsewhere'));
 
     const r = setupOk(f, src);
     expect(fs.readFileSync(path.join(src, '.gstack-installed-hosts'), 'utf8')).toEndWith('\nclaude\n');
     // Only the Claude skills and the hand-written look-alike remain.
     const left = skillFiles(src).filter(rel => rel.startsWith('.'));
-    expect(left).toEqual(['.kiro/skills/my-skill/SKILL.md']);
-    expect(before - skillFiles(src).length).toBeGreaterThan(550);
-    expect(fs.readdirSync(path.join(src, '.factory'), { recursive: true })).toEqual(['notes.md']);
-    expect(fs.lstatSync(path.join(src, '.cursor/skills/gstack/elsewhere')).isSymbolicLink()).toBe(true);
+    expect(left).toEqual(['.hermes/skills/my-skill/SKILL.md']);
+    expect(skillFiles(src).length).toBe(sourceSkillFiles + 1);
+    expect(fs.readdirSync(path.join(src, '.copilot'), { recursive: true })).toEqual(['notes.md']);
+    expect(fs.lstatSync(path.join(src, '.muse/skills/gstack/elsewhere')).isSymbolicLink()).toBe(true);
     expect(fs.existsSync(path.join(f.dir, 'outside'))).toBe(true);
-    expect(fs.existsSync(path.join(src, '.cursor/skills/gstack/bin'))).toBe(false);
+    expect(fs.existsSync(path.join(src, '.muse/skills/gstack/bin'))).toBe(false);
     expect(fs.existsSync(path.join(src, 'bin/gstack-config'))).toBe(true);
-    for (const dir of ['.agents', '.opencode', '.copilot', '.agy', '.gemini-cli', '.slate', '.openclaw', '.hermes', '.gbrain']) expect(fs.existsSync(path.join(src, dir)), dir).toBe(false);
+    for (const dir of ['.agents', '.agy', '.gemini-cli', '.openclaw', '.gbrain']) expect(fs.existsSync(path.join(src, dir)), dir).toBe(false);
 
-    expect(r.stdout).toContain('kept .factory/notes.md: not proven generated (no gstack banner or byte match)');
-    expect(r.stdout).toContain('kept .kiro/skills/my-skill/SKILL.md: not proven generated');
-    expect(r.stdout).toContain('kept .cursor/skills/gstack/elsewhere: links outside this checkout');
-    expect(r.stdout).toMatch(/pruned \.factory \(factory is not installed from this checkout\): \d+ generated files backed up, 0 links removed, \d+ empty dirs removed, 1 kept/);
+    expect(r.stdout).toContain('kept .copilot/notes.md: not proven generated (no gstack banner or byte match)');
+    expect(r.stdout).toContain('kept .hermes/skills/my-skill/SKILL.md: not proven generated');
+    expect(r.stdout).toContain('kept .muse/skills/gstack/elsewhere: links outside this checkout');
+    expect(r.stdout).toMatch(/pruned \.copilot \(copilot is not installed from this checkout\): \d+ generated files backed up, 0 links removed, \d+ empty dirs removed, 1 kept/);
     const [backup] = backups(f);
     expect(backups(f)).toHaveLength(1);
     expect(r.stdout).toContain(`host-render backup: ${backup} (every path: ${backup}/prune.log; restore a file with mv)`);
-    expect(fs.readFileSync(path.join(backup!, '.factory/skills/gstack-qa/SKILL.md'), 'utf8')).toEndWith('\nMy own QA note.\n');
+    expect(fs.readFileSync(path.join(backup!, '.copilot/skills/gstack-qa/SKILL.md'), 'utf8')).toEndWith('\nMy own QA note.\n');
     const log = fs.readFileSync(path.join(backup!, 'prune.log'), 'utf8');
     expect(log).toContain('backed up\t.agents/skills/gstack-qa/agents/openai.yaml\tgenerated');
     expect(log).toContain('backed up\t.hermes/skills/gstack-qa/SKILL.md\tgenerated');
-    expect(log).toContain(`removed link\t.cursor/skills/gstack/bin\t-> ${src}/bin`);
-    expect(log).toContain('kept\t.factory/notes.md\tnot proven generated');
+    expect(log).toContain(`removed link\t.muse/skills/gstack/bin\t-> ${src}/bin`);
+    expect(log).toContain('kept\t.copilot/notes.md\tnot proven generated');
     expect(log).toContain('removed dir\t.agents\tempty');
 
     const again = setupOk(f, src);

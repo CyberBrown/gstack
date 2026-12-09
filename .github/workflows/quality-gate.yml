@@ -10,8 +10,9 @@
 # PR must not turn red because an advisory was published that morning.
 #
 # Trigger is `pull_request`, NEVER `pull_request_target`: fork PRs must not
-# get secret-bearing contexts. Diff excludes cover the planted-bug fixtures
-# and eval baselines that intentionally contain credential-shaped strings.
+# get secret-bearing contexts. Diff excludes cover the planted-bug fixtures,
+# eval baselines and named self-tests that intentionally contain
+# credential-shaped strings.
 name: Quality gate
 
 on:
@@ -111,12 +112,23 @@ jobs:
             git fetch --no-tags --deepen=1 origin 2>/dev/null || true
             BASE_SHA=$(git rev-parse HEAD^)
           fi
+          # The named redact/hook tests and pattern source intentionally contain
+          # synthetic credentials; full-repository sync diffs would otherwise
+          # rediscover those upstream self-test fixtures as new additions.
           git diff --unified=0 --no-color "$BASE_SHA" "$HEAD_SHA" -- \
             . \
             ':(exclude)test/fixtures/**' \
             ':(exclude)browse/test/fixtures/**' \
             ':(exclude)docs/evals/**' \
             ':(exclude)test/helpers/security-bench*' \
+            ':(exclude)lib/redact-patterns.ts' \
+            ':(exclude)test/build-gbrain-env.test.ts' \
+            ':(exclude)test/gstack-decision-bins.test.ts' \
+            ':(exclude)test/gstack-decision.test.ts' \
+            ':(exclude)test/helpers/hermetic-env.test.ts' \
+            ':(exclude)test/redact-engine.test.ts' \
+            ':(exclude)test/ship-template-redaction.test.ts' \
+            ':(exclude)test/telemetry.test.ts' \
             | node .github/scripts/gate-secret-scan.mjs
 
       - name: Install ShellCheck

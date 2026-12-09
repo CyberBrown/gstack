@@ -423,16 +423,14 @@ describe.skipIf(process.platform === 'win32')('./setup skill pack installation, 
     expect(fs.existsSync(path.join(f.skillsDir, 'ios-qa'))).toBe(false);
   }, 120_000);
 
-  test('create_agents_sidecar and create_cursor_sidecar refresh stale fallback preamble-full.md without clobbering host-rewritten renders', () => {
+  test('create_agents_sidecar refreshes stale fallback preamble-full.md without clobbering a host-rewritten render', () => {
     const tmp = mktemp('gstack-sidecar-refresh-');
     const src = path.join(tmp, 'src');
     fs.mkdirSync(path.join(src, 'references'), { recursive: true });
     fs.mkdirSync(path.join(src, '.agents', 'skills', 'gstack', 'references'), { recursive: true });
-    fs.mkdirSync(path.join(src, '.cursor', 'skills', 'gstack', 'references'), { recursive: true });
     fs.writeFileSync(path.join(src, 'references', 'preamble-full.md'), 'NEW CLAUDE FULL (~/.claude/skills/gstack)\n');
-    // Stale fallback copies containing ~/.claude/skills/gstack
+    // Stale fallback copy containing ~/.claude/skills/gstack
     fs.writeFileSync(path.join(src, '.agents', 'skills', 'gstack', 'references', 'preamble-full.md'), 'OLD STALE (~/.claude/skills/gstack)\n');
-    fs.writeFileSync(path.join(src, '.cursor', 'skills', 'gstack', 'references', 'preamble-full.md'), 'OLD STALE (~/.claude/skills/gstack)\n');
 
     const setupSrc = fs.readFileSync(path.join(ROOT, 'setup'), 'utf-8');
     const extractFn = (name: string) => {
@@ -441,24 +439,21 @@ describe.skipIf(process.platform === 'win32')('./setup skill pack installation, 
       if (start < 0 || end < 0) throw new Error(`Could not locate ${name}() in setup`);
       return setupSrc.slice(start + 1, end + 2);
     };
-    const helpers = ['_link_or_copy', '_link_runtime_dists', '_sidecar_root_user_owned', '_gstack_generated_header', 'create_agents_sidecar', 'create_cursor_sidecar'].map(extractFn).join('\n');
-    const runSidecars = () => spawnSync('bash', ['-c', `set -euo pipefail\nIS_WINDOWS=0\nSOURCE_GSTACK_DIR="${src}"\n${helpers}\ncreate_agents_sidecar "${src}"\ncreate_cursor_sidecar "${src}"`], {
+    const helpers = ['_link_or_copy', '_link_runtime_dists', '_sidecar_root_user_owned', '_gstack_generated_header', 'create_agents_sidecar'].map(extractFn).join('\n');
+    const runSidecar = () => spawnSync('bash', ['-c', `set -euo pipefail\nIS_WINDOWS=0\nSOURCE_GSTACK_DIR="${src}"\n${helpers}\ncreate_agents_sidecar "${src}"`], {
       encoding: 'utf-8', timeout: 30_000, env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: tmp },
     });
 
     // Stale fallback copies are refreshed
-    const r1 = runSidecars();
+    const r1 = runSidecar();
     expect(r1.status, r1.stdout + r1.stderr).toBe(0);
     expect(fs.readFileSync(path.join(src, '.agents', 'skills', 'gstack', 'references', 'preamble-full.md'), 'utf-8')).toBe('NEW CLAUDE FULL (~/.claude/skills/gstack)\n');
-    expect(fs.readFileSync(path.join(src, '.cursor', 'skills', 'gstack', 'references', 'preamble-full.md'), 'utf-8')).toBe('NEW CLAUDE FULL (~/.claude/skills/gstack)\n');
 
     // Host-rewritten copies (no ~/.claude/skills/gstack) are preserved untouched
     fs.writeFileSync(path.join(src, '.agents', 'skills', 'gstack', 'references', 'preamble-full.md'), 'CODEX REWRITTEN (~/.codex/skills/gstack)\n');
-    fs.writeFileSync(path.join(src, '.cursor', 'skills', 'gstack', 'references', 'preamble-full.md'), 'CURSOR REWRITTEN (~/.cursor/skills/gstack)\n');
-    const r2 = runSidecars();
+    const r2 = runSidecar();
     expect(r2.status, r2.stdout + r2.stderr).toBe(0);
     expect(fs.readFileSync(path.join(src, '.agents', 'skills', 'gstack', 'references', 'preamble-full.md'), 'utf-8')).toBe('CODEX REWRITTEN (~/.codex/skills/gstack)\n');
-    expect(fs.readFileSync(path.join(src, '.cursor', 'skills', 'gstack', 'references', 'preamble-full.md'), 'utf-8')).toBe('CURSOR REWRITTEN (~/.cursor/skills/gstack)\n');
   }, 60_000);
 
   test('migrating browser pack to Core backs up edited connect-chrome/SKILL.md and preserves sibling user files', () => {

@@ -20,7 +20,7 @@ let generated: string;
 
 beforeAll(async () => {
   generated = fs.mkdtempSync(path.join(os.tmpdir(), 'docsync-render-'));
-  for (const host of ['claude', 'codex', 'factory'] as const) {
+  for (const host of ['claude', 'codex', 'agy'] as const) {
     const result = await runGeneration({ host, outputRoot: generated, contentLinkRoot: null, log: () => {} });
     expect(result.exitCode).toBe(0);
   }
@@ -54,7 +54,7 @@ describe('pre-publication documentation lifecycle', () => {
     expect(claude.indexOf('ship/sections/documentation.md', claude.indexOf(marker))).toBeLessThan(claude.indexOf('## Step 15:'));
     expect(claude).not.toContain('Dispatch /document-release as a subagent');
     // C4: ship is carved on external hosts too; the pointer is relative to the installed skill.
-    for (const dir of ['.agents/skills/gstack-ship', '.factory/skills/gstack-ship']) {
+    for (const dir of ['.agents/skills/gstack-ship', '.agy/skills/gstack-ship']) {
       const body = fs.readFileSync(path.join(generated, dir, 'SKILL.md'), 'utf8') + '\n' + fs.readFileSync(path.join(generated, dir, 'sections/release-prep.md'), 'utf8') + '\n' + fs.readFileSync(path.join(generated, dir, 'sections/verify-and-push.md'), 'utf8');
       const pointer = body.indexOf('`sections/documentation.md` relative to the installed `gstack-ship` SKILL.md directory', body.indexOf(marker));
       expect(pointer).toBeGreaterThan(body.indexOf(marker));
@@ -82,7 +82,7 @@ describe('pre-publication documentation lifecycle', () => {
     for (const section of ['audit-scope', 'release-body']) {
       expect(fs.existsSync(path.join(generated, `document-release/sections/${section}.md`))).toBe(true);
     }
-    for (const host of ['.agents', '.factory']) {
+    for (const host of ['.agents', '.agy']) {
       const ship = fs.readFileSync(path.join(generated, host, 'skills/gstack-ship/sections/documentation.md'), 'utf8');
       const directory = path.join(generated, host, 'skills/gstack-document-release');
       const document = fs.readFileSync(path.join(directory, 'SKILL.md'), 'utf8');
