@@ -23,6 +23,7 @@ Detailed guides for every gstack skill — philosophy, workflow, and examples.
 | [`/canary`](#canary) | **SRE** | Post-deploy monitoring loop. Watches for console errors, performance regressions, and page failures using the browse daemon. |
 | [`/benchmark`](#benchmark) | **Performance Engineer** | Baseline page load times, Core Web Vitals, and resource sizes. Compare before/after on every PR. Track trends over time. |
 | [`/cso`](#cso) | **Chief Security Officer** | OWASP Top 10 + STRIDE threat modeling security audit. Scans for injection, auth, crypto, and access control issues. |
+| [`/document-generate`](#document-generate) | **Technical Writer** | Generate missing documentation from scratch using the Diataxis framework. Works standalone or with `/document-release`. |
 | [`/document-release`](#document-release) | **Technical Writer** | Update all project docs to match what you just shipped. Catches stale READMEs automatically. |
 | [`/retro`](#retro) | **Eng Manager** | Team-aware weekly retro. Per-person breakdowns, shipping streaks, test health trends, growth opportunities. |
 | [`/browse`](#browse) | **QA Engineer** | Give the agent eyes. Real Chromium browser, real clicks, real screenshots. ~100ms per command. |
@@ -747,6 +748,14 @@ Claude: Running OWASP Top 10 + STRIDE security audit...
 
         4 findings across 12 files scanned. 1 critical, 1 high.
 ```
+
+---
+
+## `/document-generate`
+
+This is my **documentation generator mode**.
+
+Use `/document-generate` when documentation is missing for a feature, module, or entire project. It uses the Diataxis framework to distinguish tutorials, how-to guides, reference material, and explanations, then creates the appropriate structured documentation. It can run standalone or be invoked by `/document-release` when a post-ship audit finds a coverage gap.
 
 ---
 

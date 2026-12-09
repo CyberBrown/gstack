@@ -38,5 +38,8 @@ jobs:
       - name: Generate host skill docs
         run: bun run gen:skill-docs --host all
 
+      - name: Install Playwright Chromium
+        run: bunx --no-install playwright install chromium
+
       - name: Run free tests
         run: bun run test:free

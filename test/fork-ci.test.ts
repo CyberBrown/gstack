@@ -26,6 +26,7 @@ describe('fork CI acceptance', () => {
     expect(workflow).toContain('    name: fork-ci');
     expect(workflow).toContain('    runs-on: ubuntu-latest');
     expect(workflow).toContain('bun install --frozen-lockfile');
+    expect(workflow).toContain('bunx --no-install playwright install chromium');
     expect(workflow).toContain('bun run test:free');
     expect(workflow).not.toContain('ubicloud');
   });
