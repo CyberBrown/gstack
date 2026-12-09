@@ -37,10 +37,17 @@ case "$ACTION" in
       if (!settings.hooks) settings.hooks = {};
       if (!settings.hooks.SessionStart) settings.hooks.SessionStart = [];
 
-      // Dedup: check if hook command already registered
-      const exists = settings.hooks.SessionStart.some(entry =>
-        entry.hooks && entry.hooks.some(h => h.command && h.command.includes('gstack-session-update'))
-      );
+      // Refresh existing registrations so setup migrates absolute paths to guarded commands.
+      let exists = false;
+      for (const entry of settings.hooks.SessionStart) {
+        if (!entry.hooks) continue;
+        for (const hook of entry.hooks) {
+          if (hook.command && hook.command.includes('gstack-session-update')) {
+            hook.command = hookCmd;
+            exists = true;
+          }
+        }
+      }
 
       if (!exists) {
         settings.hooks.SessionStart.push({

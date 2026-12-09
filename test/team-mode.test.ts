@@ -8,9 +8,14 @@ const ROOT = path.resolve(import.meta.dir, '..');
 const SETTINGS_HOOK = path.join(ROOT, 'bin', 'gstack-settings-hook');
 const SESSION_UPDATE = path.join(ROOT, 'bin', 'gstack-session-update');
 const TEAM_INIT = path.join(ROOT, 'bin', 'gstack-team-init');
+const GUARDED_SESSION_UPDATE = `sh -c '[ -x "$HOME/.claude/skills/gstack/bin/gstack-session-update" ] || exit 0; exec "$HOME/.claude/skills/gstack/bin/gstack-session-update"'`;
 
 function mkTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-team-test-'));
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
 function run(cmd: string, opts: { cwd?: string; env?: Record<string, string> } = {}): { stdout: string; stderr: string; exitCode: number } {
@@ -71,6 +76,35 @@ describe('gstack-settings-hook', () => {
     });
     const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf-8'));
     expect(settings.hooks.SessionStart).toHaveLength(1);
+  });
+
+  test('add replaces an absolute path with a guarded machine-agnostic command', () => {
+    run(`${SETTINGS_HOOK} add /home/chris/.claude/skills/gstack/bin/gstack-session-update`, {
+      env: { GSTACK_SETTINGS_FILE: settingsFile },
+    });
+    const result = run(`${SETTINGS_HOOK} add ${shellQuote(GUARDED_SESSION_UPDATE)}`, {
+      env: { GSTACK_SETTINGS_FILE: settingsFile },
+    });
+    expect(result.exitCode).toBe(0);
+    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf-8'));
+    expect(settings.hooks.SessionStart).toHaveLength(1);
+    expect(settings.hooks.SessionStart[0].hooks[0].command).toBe(GUARDED_SESSION_UPDATE);
+  });
+
+  test('guarded command exits successfully when the hook is absent', () => {
+    const result = run(GUARDED_SESSION_UPDATE, { env: { HOME: tmpDir } });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('');
+  });
+
+  test('guarded command executes an available hook from HOME', () => {
+    const hookDir = path.join(tmpDir, '.claude', 'skills', 'gstack', 'bin');
+    const marker = path.join(tmpDir, 'hook-ran');
+    fs.mkdirSync(hookDir, { recursive: true });
+    fs.writeFileSync(path.join(hookDir, 'gstack-session-update'), `#!/bin/sh\ntouch ${JSON.stringify(marker)}\n`, { mode: 0o755 });
+    const result = run(GUARDED_SESSION_UPDATE, { env: { HOME: tmpDir } });
+    expect(result.exitCode).toBe(0);
+    expect(fs.existsSync(marker)).toBe(true);
   });
 
   test('remove removes the hook', () => {

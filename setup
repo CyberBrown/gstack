@@ -863,7 +863,7 @@ rm -f /tmp/gstack-latest-version
 
 # 10. Team mode: register/unregister SessionStart hook
 SETTINGS_HOOK="$SOURCE_GSTACK_DIR/bin/gstack-settings-hook"
-HOOK_CMD="$SOURCE_GSTACK_DIR/bin/gstack-session-update"
+HOOK_CMD="sh -c '[ -x \"\$HOME/.claude/skills/gstack/bin/gstack-session-update\" ] || exit 0; exec \"\$HOME/.claude/skills/gstack/bin/gstack-session-update\"'"
 
 if [ "$TEAM_MODE" -eq 1 ]; then
   "$GSTACK_CONFIG" set auto_upgrade true 2>/dev/null || true
