@@ -75,7 +75,7 @@ export const COMMANDS = new Map<string, {
     flags: ["--html", "--timeout"],
   }],
   ["setup", {
-    description: "Guided API key setup + smoke test",
+    description: "Check OpenBao/API key auth with a smoke test",
     usage: "setup",
     flags: [],
   }],
