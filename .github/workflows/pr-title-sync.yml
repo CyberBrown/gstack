@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./bin/gstack-pr-title-rewrite.sh
-          VERSION=$(cat VERSION | tr -d '[:space:]')
+          VERSION=$(tr -d '[:space:]' < VERSION)
           NEW_TITLE=$(./bin/gstack-pr-title-rewrite.sh "$VERSION" "$OLD_TITLE")
           if [ "$NEW_TITLE" = "$OLD_TITLE" ]; then
             echo "Title already correct; no change."
