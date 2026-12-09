@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file --config=/dev/null
 /**
  * slop-diff: show NEW slop-scan findings introduced on this branch.
  *
@@ -11,7 +11,7 @@
  *   bun run slop:diff origin/release  # diff against another base
  */
 
-import { spawnSync } from "child_process";
+import { spawnSync } from "../lib/spawn-sync";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";

@@ -21,7 +21,13 @@ import type { Page, Frame, Locator } from 'playwright';
 import type { TabSession, RefEntry } from './tab-session';
 import * as Diff from 'diff';
 import { TEMP_DIR, isPathWithin } from './platform';
-import { escapeEnvelopeSentinels } from './content-security';
+import { escapeEnvelopeSentinels, wrapUntrustedPageContent } from './content-security';
+import { stripLoneSurrogates } from './sanitize';
+import { guardScreenshotPath } from './screenshot-size-guard';
+import { reassertDevice } from './device-emulation';
+import { SNAPSHOT_FLAGS, type SnapshotOptions } from './snapshot-flags';
+
+export { SNAPSHOT_FLAGS } from './snapshot-flags';
 
 // Roles considered "interactive" for the -i flag
 const INTERACTIVE_ROLES = new Set([
@@ -31,45 +37,7 @@ const INTERACTIVE_ROLES = new Set([
   'treeitem',
 ]);
 
-interface SnapshotOptions {
-  interactive?: boolean;       // -i: only interactive elements
-  compact?: boolean;           // -c: remove empty structural elements
-  depth?: number;              // -d N: limit tree depth
-  selector?: string;           // -s SEL: scope to CSS selector
-  diff?: boolean;              // -D / --diff: diff against last snapshot
-  annotate?: boolean;          // -a / --annotate: annotated screenshot
-  outputPath?: string;         // -o / --output: path for annotated screenshot
-  cursorInteractive?: boolean; // -C / --cursor-interactive: scan cursor:pointer etc.
-  heatmap?: string;            // -H / --heatmap: JSON color map for ref overlays
-}
-
-/**
- * Snapshot flag metadata — single source of truth for CLI parsing and doc generation.
- *
- * Imported by:
- *   - gen-skill-docs.ts (generates {{SNAPSHOT_FLAGS}} tables)
- *   - skill-parser.ts (validates flags in SKILL.md examples)
- */
-export const SNAPSHOT_FLAGS: Array<{
-  short: string;
-  long: string;
-  description: string;
-  takesValue?: boolean;
-  valueHint?: string;
-  optionKey: keyof SnapshotOptions;
-}> = [
-  { short: '-i', long: '--interactive', description: 'Interactive elements only (buttons, links, inputs) with @e refs. Also auto-enables cursor-interactive scan (-C) to capture dropdowns and popovers.', optionKey: 'interactive' },
-  { short: '-c', long: '--compact', description: 'Compact (no empty structural nodes)', optionKey: 'compact' },
-  { short: '-d', long: '--depth', description: 'Limit tree depth (0 = root only, default: unlimited)', takesValue: true, valueHint: '<N>', optionKey: 'depth' },
-  { short: '-s', long: '--selector', description: 'Scope to CSS selector', takesValue: true, valueHint: '<sel>', optionKey: 'selector' },
-  { short: '-D', long: '--diff', description: 'Unified diff against previous snapshot (first call stores baseline)', optionKey: 'diff' },
-  { short: '-a', long: '--annotate', description: 'Annotated screenshot with red overlay boxes and ref labels', optionKey: 'annotate' },
-  { short: '-o', long: '--output', description: 'Output path for annotated screenshot (default: <temp>/browse-annotated.png)', takesValue: true, valueHint: '<path>', optionKey: 'outputPath' },
-  { short: '-C', long: '--cursor-interactive', description: 'Cursor-interactive elements (@c refs — divs with pointer, onclick). Auto-enabled when -i is used.', optionKey: 'cursorInteractive' },
-  { short: '-H', long: '--heatmap', description: 'Color-coded overlay screenshot from JSON map: \'{"@e1":"green","@e3":"red"}\'. Valid colors: green, yellow, red, blue, orange, gray.', takesValue: true, valueHint: '<json>', optionKey: 'heatmap' },
-];
-
-interface ParsedNode {
+export interface ParsedNode {
   indent: number;
   role: string;
   name: string | null;
@@ -102,6 +70,143 @@ export function parseSnapshotArgs(args: string[]): SnapshotOptions {
   return opts;
 }
 
+function unwrapYamlQuotedKey(str: string): { key: string; rest: string } | null {
+  const quote = str[0];
+  if (quote === "'") {
+    let key = '';
+    for (let i = 1; i < str.length; i++) {
+      if (str[i] === "'") {
+        if (str[i + 1] === "'") {
+          key += "'";
+          i++;
+          continue;
+        }
+        return { key, rest: str.slice(i + 1) };
+      }
+      key += str[i];
+    }
+    return null;
+  }
+
+  if (quote === '"') {
+    let key = '';
+    for (let i = 1; i < str.length; i++) {
+      const ch = str[i];
+      if (ch === '\\') {
+        if (i + 1 >= str.length) return null;
+        const next = str[++i];
+        switch (next) {
+          case '"': key += '"'; break;
+          case '\\': key += '\\'; break;
+          case '/': key += '/'; break;
+          case ' ': key += ' '; break;
+          case 'a': key += '\x07'; break;
+          case 'b': key += '\b'; break;
+          case 'e': key += '\x1b'; break;
+          case 'f': key += '\f'; break;
+          case 'n': key += '\n'; break;
+          case 'r': key += '\r'; break;
+          case 't': key += '\t'; break;
+          case 'v': key += '\v'; break;
+          case '0': key += '\0'; break;
+          case 'x': {
+            const hex = str.slice(i + 1, i + 3);
+            if (!/^[0-9a-fA-F]{2}$/.test(hex)) return null;
+            key += String.fromCharCode(parseInt(hex, 16));
+            i += 2;
+            break;
+          }
+          case 'u': {
+            const hex = str.slice(i + 1, i + 5);
+            if (!/^[0-9a-fA-F]{4}$/.test(hex)) return null;
+            key += String.fromCharCode(parseInt(hex, 16));
+            i += 4;
+            break;
+          }
+          case 'U': {
+            const hex = str.slice(i + 1, i + 9);
+            if (!/^[0-9a-fA-F]{8}$/.test(hex)) return null;
+            const cp = parseInt(hex, 16);
+            if (cp > 0x10ffff) return null;
+            key += String.fromCodePoint(cp);
+            i += 8;
+            break;
+          }
+          default:
+            return null;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        return { key, rest: str.slice(i + 1) };
+      }
+      key += ch;
+    }
+    return null;
+  }
+
+  return null;
+}
+
+function parseAriaKey(
+  input: string,
+  allowTrailingColon: boolean,
+): { role: string; name: string | null; props: string; children: string } | null {
+  const roleMatch = input.match(/^(\w+)/);
+  if (!roleMatch) return null;
+  const role = roleMatch[1];
+  let pos = role.length;
+
+  let name: string | null = null;
+  const nameWsMatch = input.slice(pos).match(/^(\s+)"/);
+  if (nameWsMatch) {
+    const startQuote = pos + nameWsMatch[1].length;
+    let endQuote = -1;
+    for (let i = startQuote + 1; i < input.length; i++) {
+      if (input[i] === '\\') {
+        i++;
+        continue;
+      }
+      if (input[i] === '"') {
+        endQuote = i;
+        break;
+      }
+    }
+    if (endQuote === -1) return null;
+    const rawJsonString = input.slice(startQuote, endQuote + 1);
+    const jsonSafe = rawJsonString.replace(
+      /[\x00-\x1f]/g,
+      (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+    );
+    try {
+      name = JSON.parse(jsonSafe);
+    } catch {
+      name = input.slice(startQuote + 1, endQuote);
+    }
+    pos = endQuote + 1;
+  }
+
+  let props = '';
+  const propsMatch = input.slice(pos).match(/^\s+(\[[^\]]+\](?:\s+\[[^\]]+\])*)/);
+  if (propsMatch) {
+    props = propsMatch[1];
+    pos += propsMatch[0].length;
+  }
+
+  const tail = input.slice(pos);
+  if (allowTrailingColon) {
+    if (/^\s*$/.test(tail)) {
+      return { role, name, props, children: '' };
+    }
+    const colonMatch = tail.match(/^\s*:\s*(.*)$/);
+    if (!colonMatch) return null;
+    return { role, name, props, children: colonMatch[1].trim() };
+  }
+
+  if (!/^\s*$/.test(tail)) return null;
+  return { role, name, props, children: '' };
+}
+
 /**
  * Parse one line of ariaSnapshot output.
  *
@@ -109,23 +214,52 @@ export function parseSnapshotArgs(args: string[]): SnapshotOptions {
  *   - heading "Test" [level=1]
  *   - link "Link A":
  *     - /url: /a
- *   - textbox "Name"
+ *   - 'textbox "Which colour: dark OR light?"'
+ *   - 'link "Step 1: start"':
  *   - paragraph: Some text
  *   - combobox "Role":
  */
-function parseLine(line: string): ParsedNode | null {
-  // Match: (indent)(- )(role)( "name")?( [props])?(: inline)?
-  const match = line.match(/^(\s*)-\s+(\w+)(?:\s+"([^"]*)")?(?:\s+(\[.*?\]))?\s*(?::\s*(.*))?$/);
-  if (!match) {
-    // Skip metadata lines like "- /url: /a"
-    return null;
+export function parseLine(line: string): ParsedNode | null {
+  const cleanLine = line.endsWith('\r') ? line.slice(0, -1) : line;
+  const prefixMatch = cleanLine.match(/^(\s*)-\s+(.*)$/);
+  if (!prefixMatch) return null;
+
+  const indent = prefixMatch[1].length;
+  const rest = prefixMatch[2];
+
+  if (rest[0] === "'" || rest[0] === '"') {
+    const unwrapped = unwrapYamlQuotedKey(rest);
+    if (!unwrapped) return null;
+
+    let children = '';
+    if (!/^\s*$/.test(unwrapped.rest)) {
+      const colonMatch = unwrapped.rest.match(/^\s*:\s*(.*)$/);
+      if (!colonMatch) return null;
+      children = colonMatch[1].trim();
+    }
+
+    const parsed = parseAriaKey(unwrapped.key, false);
+    if (!parsed) return null;
+
+    return {
+      indent,
+      role: parsed.role,
+      name: parsed.name,
+      props: parsed.props,
+      children,
+      rawLine: line,
+    };
   }
+
+  const parsed = parseAriaKey(rest, true);
+  if (!parsed) return null;
+
   return {
-    indent: match[1].length,
-    role: match[2],
-    name: match[3] ?? null,
-    props: match[4] || '',
-    children: match[5]?.trim() || '',
+    indent,
+    role: parsed.role,
+    name: parsed.name,
+    props: parsed.props,
+    children: parsed.children,
     rawLine: line,
   };
 }
@@ -157,7 +291,8 @@ export async function handleSnapshot(
   const ariaText = await rootLocator.ariaSnapshot();
   if (!ariaText || ariaText.trim().length === 0) {
     session.setRefMap(new Map());
-    return '(no accessible elements found)';
+    const emptyMsg = '(no accessible elements found)';
+    return securityOpts?.splitForScoped ? wrapUntrustedPageContent(emptyMsg, 'snapshot') : emptyMsg;
   }
 
   // Parse the ariaSnapshot output
@@ -262,7 +397,8 @@ export async function handleSnapshot(
           const style = getComputedStyle(el);
           const hasCursorPointer = style.cursor === 'pointer';
           const hasOnclick = el.hasAttribute('onclick');
-          const hasTabindex = el.hasAttribute('tabindex') && parseInt(el.getAttribute('tabindex')!, 10) >= 0;
+          const parsedTabindex = el.hasAttribute('tabindex') ? parseInt(el.getAttribute('tabindex')!, 10) : NaN;
+          const hasTabindex = !Number.isNaN(parsedTabindex) && parsedTabindex >= 0;
           const hasRole = el.hasAttribute('role');
 
           // Check if element is inside a floating container (portal/popover/dropdown)
@@ -301,7 +437,7 @@ export async function handleSnapshot(
           const parts: string[] = [];
           let current: Element | null = el;
           while (current && current !== document.documentElement) {
-            const parent = current.parentElement;
+            const parent: Element | null = current.parentElement;
             if (!parent) break;
             const siblings = [...parent.children];
             const index = siblings.indexOf(current) + 1;
@@ -315,8 +451,11 @@ export async function handleSnapshot(
           if (isInFloating) reasons.push('popover-child');
           if (hasCursorPointer) reasons.push('cursor:pointer');
           if (hasOnclick) reasons.push('onclick');
-          if (hasTabindex) reasons.push(`tabindex=${el.getAttribute('tabindex')}`);
-          if (hasRole) reasons.push(`role=${el.getAttribute('role')}`);
+          if (hasTabindex) reasons.push(`tabindex=${parsedTabindex}`);
+          if (hasRole) {
+            const safeAttrRole = (el.getAttribute('role') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+            if (safeAttrRole) reasons.push(`role=${safeAttrRole}`);
+          }
 
           results.push({ selector, text, reason: reasons.join(', ') });
         }
@@ -346,10 +485,24 @@ export async function handleSnapshot(
   session.setRefMap(refMap);
 
   if (output.length === 0) {
-    return '(no interactive elements found)';
+    const emptyMsg = '(no interactive elements found)';
+    return securityOpts?.splitForScoped ? wrapUntrustedPageContent(emptyMsg, 'snapshot') : emptyMsg;
   }
 
   const snapshotText = output.join('\n');
+
+  // `-o` only means something to the two modes that PRODUCE an image. Passed
+  // alone it used to be silently ignored: exit 0, no file, no explanation —
+  // which reads as "the screenshot feature is broken" rather than "you forgot a
+  // flag", and cost a real debugging session before anyone noticed. Kept as a
+  // variable so the diff-mode returns below (which bypass `output`) can carry
+  // it too — diff mode must not regress to the silent-ignore behavior.
+  const outputIgnoredWarning = (opts.outputPath && !opts.annotate && !opts.heatmap)
+    ? `[warning] -o/--output was ignored: it names the output file for an annotated (-a/--annotate) or heatmap (-H/--heatmap) screenshot. For a plain screenshot use: browse screenshot ${opts.outputPath}`
+    : '';
+  if (outputIgnoredWarning) {
+    output.push(outputIgnoredWarning);
+  }
 
   // ─── Annotated screenshot (-a) ────────────────────────────
   if (opts.annotate) {
@@ -385,15 +538,48 @@ export async function handleSnapshot(
     try {
       // Inject overlay divs at each ref's bounding box
       const boxes: Array<{ ref: string; box: { x: number; y: number; width: number; height: number } }> = [];
+      const ambiguousRefs: string[] = [];
+      const skippedRefs: string[] = [];
       for (const [ref, entry] of refMap) {
         try {
-          const box = await entry.locator.boundingBox({ timeout: 1000 });
+          // A ref's locator can resolve to MORE than one element, and Playwright
+          // strict mode throws on that. It happens whenever a node has no
+          // accessible name: the locator degrades to `getByRole(role)` with no
+          // name filter, and the `.nth()` disambiguation above cannot help
+          // because its count comes from the FILTERED aria snapshot while
+          // getByRole matches the unfiltered DOM. Measured on a real page: the
+          // tree surfaced 2 unnamed paragraphs, the DOM had 9. Landmarks
+          // (banner/main/contentinfo) and paragraphs are correctly unnamed per
+          // ARIA, so this is the common case, not an edge.
+          //
+          // The exact nth-resolved locator stays the primary path; `.first()`
+          // is the AMBIGUITY FALLBACK only, and every fallback use is counted
+          // so first-match annotation is never silent. Before this, ONE such
+          // ref aborted the entire annotated screenshot (see the catch below) —
+          // which silently cost /qa, /canary and /land-and-deploy the
+          // screenshots their reports reference.
+          let locator = entry.locator;
+          const matchCount = await locator.count();
+          if (matchCount > 1) {
+            ambiguousRefs.push(`@${ref}`);
+            locator = locator.first();
+          }
+          const box = await locator.boundingBox({ timeout: 1000 });
           if (box) {
             boxes.push({ ref: `@${ref}`, box });
+          } else {
+            skippedRefs.push(`@${ref}`);
           }
         } catch (err: any) {
-          // Element may be offscreen, hidden, or page navigated — skip
-          if (!err?.message?.includes('Timeout') && !err?.message?.includes('timeout') && !err?.message?.includes('closed') && !err?.message?.includes('Target') && !err?.message?.includes('Execution context')) throw err;
+          // Element may be offscreen, hidden, or page navigated — skip.
+          //
+          // The allowlist is deliberately not exhaustive-by-message any more: a
+          // box we cannot measure is a box we do not draw, never a reason to
+          // lose every other annotation on the page. The heatmap path below has
+          // always used a bare `catch {}` for exactly this reason; annotate was
+          // the only path that could be killed by a single unmeasurable ref.
+          skippedRefs.push(`@${ref}`);
+          if (process.env.BROWSE_DEBUG) console.error(`[annotate] skipped @${ref}: ${err?.message?.split('\n')[0]}`);
         }
       }
 
@@ -417,6 +603,8 @@ export async function handleSnapshot(
       }, boxes);
 
       await page.screenshot({ path: screenshotPath, fullPage: true });
+      await reassertDevice(session);
+      await guardScreenshotPath(screenshotPath);
 
       // Always remove overlays
       await page.evaluate(() => {
@@ -425,6 +613,15 @@ export async function handleSnapshot(
 
       output.push('');
       output.push(`[annotated screenshot: ${screenshotPath}]`);
+      // Ambiguity and skips are visible, not buried behind BROWSE_DEBUG: a
+      // first-match box or a missing box changes what the screenshot claims.
+      if (ambiguousRefs.length || skippedRefs.length) {
+        const cap = (arr: string[]) => arr.slice(0, 8).join(', ') + (arr.length > 8 ? `, +${arr.length - 8} more` : '');
+        const parts: string[] = [];
+        if (ambiguousRefs.length) parts.push(`${ambiguousRefs.length} ambiguous (first-match): ${cap(ambiguousRefs)}`);
+        if (skippedRefs.length) parts.push(`${skippedRefs.length} skipped: ${cap(skippedRefs)}`);
+        output.push(`[annotated: ${parts.join(' | ')}]`);
+      }
     } catch (err: any) {
       // Remove overlays even on screenshot failure — but only swallow page/browser errors
       if (!err?.message?.includes('closed') && !err?.message?.includes('Target') && !err?.message?.includes('Execution context') && !err?.message?.includes('screenshot')) throw err;
@@ -537,6 +734,8 @@ export async function handleSnapshot(
       }, boxes);
 
       await page.screenshot({ path: heatmapPath, fullPage: true });
+      await reassertDevice(session);
+      await guardScreenshotPath(heatmapPath);
 
       // Remove heatmap overlays
       await page.evaluate(() => {
@@ -561,7 +760,11 @@ export async function handleSnapshot(
     const lastSnapshot = session.getLastSnapshot();
     if (!lastSnapshot) {
       session.setLastSnapshot(snapshotText);
-      return snapshotText + '\n\n(no previous snapshot to diff against — this snapshot stored as baseline)';
+      const baseline = stripLoneSurrogates(
+        snapshotText + '\n\n(no previous snapshot to diff against — this snapshot stored as baseline)'
+          + (outputIgnoredWarning ? '\n' + outputIgnoredWarning : ''),
+      );
+      return securityOpts?.splitForScoped ? wrapUntrustedPageContent(baseline, 'snapshot') : baseline;
     }
 
     const changes = Diff.diffLines(lastSnapshot, snapshotText);
@@ -576,7 +779,9 @@ export async function handleSnapshot(
     }
 
     session.setLastSnapshot(snapshotText);
-    return diffOutput.join('\n');
+    const diffResult = stripLoneSurrogates(diffOutput.join('\n')
+      + (outputIgnoredWarning ? '\n' + outputIgnoredWarning : ''));
+    return securityOpts?.splitForScoped ? wrapUntrustedPageContent(diffResult, 'snapshot') : diffResult;
   }
 
   // Store for future diffs
@@ -598,11 +803,12 @@ export async function handleSnapshot(
       const refMatch = line.match(/^(\s*)@(e\d+|c\d+)\s+\[([^\]]+)\]\s*(.*)/);
       if (refMatch) {
         const [, indent, ref, role, rest] = refMatch;
-        // Truncate element name/content to 50 chars for trusted section
-        const nameMatch = rest.match(/^"(.+?)"/);
-        let truncName = nameMatch ? nameMatch[1] : rest.trim();
+        const entry = refMap.get(ref);
+        const safeRole = escapeEnvelopeSentinels((entry?.role || role).replace(/[\r\n]+/g, ' ').slice(0, 50));
+        let truncName = (entry?.name ? entry.name : rest.trim()).replace(/[\r\n]+/g, ' ');
         if (truncName.length > 50) truncName = truncName.slice(0, 47) + '...';
-        trustedRefs.push(`${indent}@${ref} [${role}] "${truncName}"`);
+        truncName = escapeEnvelopeSentinels(truncName);
+        trustedRefs.push(`${indent}@${ref} [${safeRole}] "${truncName}"`);
       }
       // All lines go to untrusted section (full content)
       untrustedLines.push(line);
@@ -623,8 +829,8 @@ export async function handleSnapshot(
     parts.push('═══ BEGIN UNTRUSTED WEB CONTENT ═══');
     parts.push(...safeUntrusted);
     parts.push('═══ END UNTRUSTED WEB CONTENT ═══');
-    return parts.join('\n');
+    return stripLoneSurrogates(parts.join('\n'));
   }
 
-  return output.join('\n');
+  return stripLoneSurrogates(output.join('\n'));
 }

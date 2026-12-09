@@ -5,7 +5,9 @@
  * ref invalidation on navigation, and ref resolution in commands.
  */
 
-import { describe, test, expect, beforeAll, afterAll } from 'bun:test';
+import * as path from 'path';
+import * as os from 'os';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startTestServer } from './test-server';
 import { BrowserManager } from '../src/browser-manager';
 import { handleReadCommand as _handleReadCommand } from '../src/read-commands';
@@ -13,8 +15,26 @@ import { handleWriteCommand as _handleWriteCommand } from '../src/write-commands
 import { handleMetaCommand } from '../src/meta-commands';
 import * as fs from 'fs';
 
+// Per-FILE Chromium profile: this file launches an in-process persistent
+// context (BrowserManager.launch()), and sharing a profile dir with the
+// long-lived browse daemon a sibling file may have spawned kills one side's
+// Chromium (ProcessSingleton on user-data-dir). Scoped via hooks, never
+// module scope (see test/gstack-home-module-scope.test.ts's rationale).
+const ORIGINAL_CHROMIUM_PROFILE = process.env.CHROMIUM_PROFILE;
+let CHROMIUM_PROFILE_DIR: string | undefined;
+beforeAll(() => {
+  CHROMIUM_PROFILE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-test-profile-'));
+  process.env.CHROMIUM_PROFILE = CHROMIUM_PROFILE_DIR;
+});
+afterAll(() => {
+  if (ORIGINAL_CHROMIUM_PROFILE === undefined) delete process.env.CHROMIUM_PROFILE;
+  else process.env.CHROMIUM_PROFILE = ORIGINAL_CHROMIUM_PROFILE;
+  if (CHROMIUM_PROFILE_DIR) { try { fs.rmSync(CHROMIUM_PROFILE_DIR, { recursive: true, force: true }); } catch {} }
+});
+
+
 const handleReadCommand = (cmd: string, args: string[], b: BrowserManager) =>
-  _handleReadCommand(cmd, args, b.getActiveSession());
+  _handleReadCommand(cmd, args, b.getActiveSession(), b);
 const handleWriteCommand = (cmd: string, args: string[], b: BrowserManager) =>
   _handleWriteCommand(cmd, args, b.getActiveSession(), b);
 
@@ -31,9 +51,14 @@ beforeAll(async () => {
   await bm.launch();
 });
 
-afterAll(() => {
-  try { testServer.server.stop(); } catch {}
-  setTimeout(() => process.exit(0), 500);
+afterAll(async () => {
+  try { testServer.server.stop(true); } catch {}  // force-close keep-alives — a lingering Chromium connection otherwise blocks stop() forever
+  // Close only this file's own browser — never process.exit(): bun test runs
+  // all files in one process, so a delayed exit kills the whole suite
+  // (see test/no-suicide-exit.test.ts). close() can hang when the browser
+  // already died, and its internal 5s timeout ties bun's 5s hook timeout —
+  // so race it at 3s and abandon; the child is reaped at process exit.
+  try { await Promise.race([bm?.close(), new Promise((resolve) => setTimeout(resolve, 3000))]); } catch {}
 });
 
 // ─── Snapshot Output ────────────────────────────────────────────
@@ -308,6 +333,33 @@ describe('Annotated screenshots', () => {
     fs.unlinkSync(screenshotPath);
   });
 
+  // PR #2601 (@namtrok): one ambiguous ref must not kill the whole annotated
+  // screenshot. "Save" is a substring of "Save As", so the Save ref's locator
+  // matches two buttons — pre-fix, Playwright strict mode aborted every
+  // remaining annotation and no file was written.
+  test('snapshot -a survives ambiguous refs and reports them visibly (#2601)', async () => {
+    const screenshotPath = '/tmp/browse-test-annotated-ambiguous.png';
+    await handleWriteCommand('goto', [baseUrl + '/snapshot-ambiguous.html'], bm);
+    const result = await handleMetaCommand('snapshot', ['-a', '-o', screenshotPath], bm, shutdown);
+    // The screenshot landed despite the ambiguity...
+    expect(result).toContain('[annotated screenshot:');
+    expect(fs.existsSync(screenshotPath)).toBe(true);
+    expect(fs.statSync(screenshotPath).size).toBeGreaterThan(1000);
+    // ...refs after the ambiguous one are still in the snapshot...
+    expect(result).toContain('Save As');
+    expect(result).toContain('Cancel');
+    // ...and the first-match fallback is visible, never silent.
+    expect(result).toContain('ambiguous (first-match)');
+    fs.unlinkSync(screenshotPath);
+  });
+
+  test('snapshot -o without -a/-H warns instead of silently ignoring (#2601)', async () => {
+    await handleWriteCommand('goto', [baseUrl + '/snapshot.html'], bm);
+    const result = await handleMetaCommand('snapshot', ['-o', '/tmp/browse-test-ignored.png'], bm, shutdown);
+    expect(result).toContain('[warning] -o/--output was ignored');
+    expect(fs.existsSync('/tmp/browse-test-ignored.png')).toBe(false);
+  });
+
   test('snapshot -a uses default path', async () => {
     const defaultPath = '/tmp/browse-annotated.png';
     await handleWriteCommand('goto', [baseUrl + '/snapshot.html'], bm);
@@ -509,6 +561,91 @@ describe('Snapshot errors', () => {
     } catch (err: any) {
       expect(err.message).toContain('Usage');
     }
+  });
+});
+
+// ─── Quoted YAML ARIA Names (#5065) ────────────────────────────
+
+describe('Snapshot quoted ARIA names (#5065)', () => {
+  test('snapshot preserves elements whose accessible names trigger Playwright YAML quoting', async () => {
+    await handleWriteCommand('goto', [baseUrl + '/snapshot-quoted-names.html'], bm);
+    const full = await handleMetaCommand('snapshot', [], bm, shutdown);
+
+    expect(full).toContain('[heading] "Section 1: Overview" [level=1]');
+    expect(full).toContain('[heading] "Step 2: Details" [level=2]');
+    expect(full).toContain('[textbox] "Plain question?"');
+    expect(full).toContain('[textbox] "Which colour: dark OR light?"');
+    expect(full).toContain(`[textbox] "Ann's answer: yes"`);
+    expect(full).toContain('[textbox] "Email: work"');
+    expect(full).toContain('[checkbox] "Option: A" [checked] [disabled]');
+    expect(full).toContain('[button] "Say "hello""');
+    expect(full).toContain(`[button] "Say "hello": Ann's turn"`);
+    expect(full).toContain('[button] "Action: disabled" [disabled]');
+    expect(full).toContain('[button] "Format {json}"');
+    expect(full).toContain('[button] "Run `cmd`"');
+    expect(full).toContain('[link] "Step 1: start"');
+    expect(full).toContain('[link] "Issue #5065"');
+    expect(full).toContain('[link] "Trailing:"');
+    expect(full).toContain('[region] "Region: Alpha"');
+    expect(full).toContain('[button] "Inner: Go"');
+
+    // Metadata lines (- /url, - /placeholder) must never become refs
+    expect(full).not.toContain('[/url]');
+    expect(full).not.toContain('[/placeholder]');
+  });
+
+  test('snapshot -i keeps interactive controls with ": ", apostrophes, and quotes, and resolves their @refs', async () => {
+    await handleWriteCommand('goto', [baseUrl + '/snapshot-quoted-names.html'], bm);
+    const snap = await handleMetaCommand('snapshot', ['-i'], bm, shutdown);
+
+    const findRef = (role: string, name: string): string => {
+      const line = snap.split('\n').find(l => l.includes(`[${role}] "${name}"`));
+      expect(line).toBeDefined();
+      const match = line!.match(/@(e\d+)/);
+      expect(match).not.toBeNull();
+      return `@${match![1]}`;
+    };
+
+    const colonInputRef = findRef('textbox', 'Which colour: dark OR light?');
+    const apostropheInputRef = findRef('textbox', "Ann's answer: yes");
+    const emailInputRef = findRef('textbox', 'Email: work');
+    const colonLinkRef = findRef('link', 'Step 1: start');
+    const hashLinkRef = findRef('link', 'Issue #5065');
+    const quoteColonBtnRef = findRef('button', `Say "hello": Ann's turn`);
+    const nestedBtnRef = findRef('button', 'Inner: Go');
+
+    expect(snap).not.toContain('[heading]');
+    expect(snap).not.toContain('[region]');
+
+    await handleWriteCommand('fill', [colonInputRef, 'dark'], bm);
+    await handleWriteCommand('fill', [apostropheInputRef, 'confirmed'], bm);
+    await handleWriteCommand('fill', [emailInputRef, 'dev@example.com'], bm);
+    await handleWriteCommand('hover', [quoteColonBtnRef], bm);
+    await handleWriteCommand('click', [nestedBtnRef], bm);
+
+    const colonVal = await handleReadCommand('js', ['document.getElementById("colon-input").value'], bm);
+    const apostropheVal = await handleReadCommand('js', ['document.getElementById("apostrophe-input").value'], bm);
+    const emailVal = await handleReadCommand('js', ['document.getElementById("placeholder-input").value'], bm);
+    const clickedLog = await handleReadCommand('js', ['document.getElementById("clicked-log").textContent'], bm);
+    const linkAttrs = await handleReadCommand('attrs', [colonLinkRef], bm);
+    const hashAttrs = await handleReadCommand('attrs', [hashLinkRef], bm);
+
+    expect(colonVal).toBe('dark');
+    expect(apostropheVal).toBe('confirmed');
+    expect(emailVal).toBe('dev@example.com');
+    expect(clickedLog).toBe('nested-clicked');
+    expect(linkAttrs).toContain('/a');
+    expect(hashAttrs).toContain('/issue');
+  });
+
+  test('splitForScoped preserves embedded double quotes in trusted interactive header', async () => {
+    await handleWriteCommand('goto', [baseUrl + '/snapshot-quoted-names.html'], bm);
+    const { handleSnapshot } = await import('../src/snapshot');
+    const scoped = await handleSnapshot(['-i'], bm.getActiveSession(), { splitForScoped: true });
+    const trustedHeader = scoped.split('═══ BEGIN UNTRUSTED WEB CONTENT ═══')[0];
+    expect(trustedHeader).toContain('[button] "Say "hello""');
+    expect(trustedHeader).toContain(`[button] "Say "hello": Ann's turn"`);
+    expect(trustedHeader).toContain('[textbox] "Which colour: dark OR light?"');
   });
 });
 

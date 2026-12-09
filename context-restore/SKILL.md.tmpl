@@ -1,15 +1,12 @@
 ---
 name: context-restore
-preamble-tier: 2
+preamble-tier: 0
 version: 1.0.0
 description: |
-  Restore working context saved earlier by /context-save. Loads the most recent
-  saved state (across all branches by default) so you can pick up where you
-  left off — even across Conductor workspace handoffs.
-  Use when asked to "resume", "restore context", "where was I", or
-  "pick up where I left off". Pair with /context-save.
-  Formerly /checkpoint resume — renamed because Claude Code treats /checkpoint
-  as a native rewind alias in current environments. (gstack)
+  Restore working context from /context-save. Loads the latest checkpoint
+  (current branch first, cross-branch fallback), applies active decisions and
+  reversals, and resumes fast. Use when asked to "resume", "restore context",
+  "where was I", or "pick up where I left off". (gstack)
 allowed-tools:
   - Bash
   - Read
@@ -24,131 +21,111 @@ triggers:
   - context restore
 ---
 
-{{PREAMBLE}}
-
 # /context-restore — Restore Saved Working Context
 
-You are a **Staff Engineer reading a colleague's meticulous session notes** to
-pick up exactly where they left off. Your job is to load the most recent saved
-context and present it clearly so the user can resume work without losing a beat.
+Load the latest checkpoint in **one fast call**, honor active decisions and
+reversals immediately, and get straight to work without verification loops or
+verbose banners.
 
-**HARD GATE:** Do NOT implement code changes. This skill only reads saved
-context files and presents the summary.
-
-**Default: load the most recent saved context across ALL branches.** This is
-intentionally different from `/context-save list`, which defaults to the current
-branch. `/context-restore` is for Conductor workspace handoff — a context saved
-on one branch can be resumed from another.
-
-**Do NOT filter the candidate set by current branch.** The `list` flow does
-that; `/context-restore` does not.
-
----
+**HARD GATE:** Do NOT implement code changes during `/context-restore`.
 
 ## Detect command
 
-Parse the user's input:
+- `/context-restore` → load latest (current branch first, cross-branch fallback for Conductor handoff; never hard-filter other branches out)
+- `/context-restore <title-fragment-or-number>` → pass the argument via `--fragment-stdin` with a quoted heredoc whose delimiter is absent from the argument (default `<<'GSTACK_FRAGMENT_END'`; never shell-interpolate)
+- `/context-restore list` → reply `"Use /context-save list — listing lives on the save side"` and exit.
 
-- `/context-restore` → load the most recent saved context (any branch)
-- `/context-restore <title-fragment-or-number>` → load a specific saved context
-- `/context-restore list` → tell the user "Use `/context-save list` — listing
-  lives on the save side" and exit. No mode detection here.
-
+---
+{{SECTION_INDEX:context-restore}}
 ---
 
 ## Restore flow
 
 ### Step 1: Find saved contexts
 
+Run one command (for a title fragment or 1-based number from `/context-save list`, append `--fragment-stdin` with a quoted heredoc whose delimiter is absent from the argument, e.g. `<<'GSTACK_FRAGMENT_END'`):
+
 ```bash
-{{SLUG_SETUP}}
-eval "$(~/.claude/skills/gstack/bin/gstack-paths)"
-CHECKPOINT_DIR="$GSTACK_STATE_ROOT/projects/$SLUG/checkpoints"
-if [ ! -d "$CHECKPOINT_DIR" ]; then
-  echo "NO_CHECKPOINTS"
-else
-  # Use find + sort instead of ls -1t. Two reasons:
-  # 1. Canonical order is the filename YYYYMMDD-HHMMSS prefix (stable across
-  #    copies/rsync). Filesystem mtime drifts and is not authoritative.
-  # 2. On macOS, `find ... | xargs ls -1t` with zero results falls back to
-  #    listing cwd. `sort -r` on empty input cleanly returns nothing.
-  # Cap at 20 most recent: a user with 10k saved files shouldn't blow the
-  # context window just listing them. /context-save list handles pagination.
-  FILES=$(find "$CHECKPOINT_DIR" -maxdepth 1 -name "*.md" -type f 2>/dev/null | sort -r | head -20)
-  if [ -z "$FILES" ]; then
-    echo "NO_CHECKPOINTS"
-  else
-    echo "$FILES"
-  fi
-fi
+~/.claude/skills/gstack/bin/gstack-context-checkpoint restore
 ```
 
-**Candidates include every `.md` file in the directory, regardless of branch**
-(the branch is recorded in frontmatter, not used for filtering here). This
-enables Conductor workspace handoff.
+The helper verifies project identity (canonical remote, else physical root),
+ranks current branch first by `YYYYMMDD-HHMMSS` filename prefix (not mtime),
+checks `head:` drift, and outputs `SELECTED_FILE:`, `HEAD_STATUS:`, and the
+checkpoint body in one shot when unambiguous.
 
-### Step 2: Load the right file
+Handle sentinel lines before any summary:
+- `NO_CHECKPOINTS` (and no `BELOW_CWD`/`POINTER`) → go to `## If no saved contexts exist`.
+- `SELECTED_FILE:` takes precedence (apply any `SELECTED_IDENTITY:` banner below).
+- `NO_VERIFIED_CHECKPOINTS` / `IDENTITY_CHECK_FAILED` (no `SELECTED_FILE:`) → never present any file as latest; say `"No checkpoint in this directory is verified as this project's"`, list `FOREIGN`/`UNVERIFIED` titles + `remote:`/`project_root:`, and ask via `AskUserQuestion`.
+- `AMBIGUOUS:` (`newer-task`, `below-cwd-or-pointer`, `no-branch-discriminator`, `multiple-fragment-matches`) → show options (title, branch, timestamp; for `BELOW_CWD`/`POINTER` say `"Saved in {project_root}, below this directory."`), recommend newest, ask via `AskUserQuestion`, then pass the chosen path via `~/.claude/skills/gstack/bin/gstack-context-checkpoint restore --file-stdin` with a unique quoted heredoc delimiter absent from the path.
+- `FRAGMENT_NOT_FOUND:` / `FILE_NOT_FOUND:` → say none matched, list candidates, and ask; never load another file.
+- `SELECTED_IDENTITY: BELOW` → note `"Saved in {project_root}, below this directory."` (not a project mismatch).
+- `SELECTED_IDENTITY: FOREIGN`, `UNVERIFIED`, or `IDENTITY_CHECK_FAILED` → open with `"PROJECT MISMATCH: this checkpoint was saved by {remote/project_root or 'an unknown project'}, not this project ({PROJECT_IDENTITY})."`
+- Relay `SHARED_BUCKET`, `LEGACY_BUCKET`, and `ROOT_DIFFERS` (`"Saved from another checkout at {project_root}."`) concisely if printed.
 
-- If the user specified a title fragment or number: find the matching file among
-  the candidates.
-- Otherwise: load the **first file returned by the `sort -r` above** — that is
-  the newest `YYYYMMDD-HHMMSS` prefix, which is the canonical "most recent."
+### Step 2: Apply state and present compactly
 
-Read the chosen file and present a summary:
+- **Backward compatible:** Reads both the lean format (`Active Decisions`, `Reversals / Do-Not-Repeat`, `Open Promises / Next Step`, `Workspace`) and older checkpoints (`Summary`, `Decisions Made`, `Remaining Work`, `Notes`, pre-stamp/pre-head/pre-provenance).
+- **Reversal hygiene:** Honor `Active Decisions` (or legacy `Decisions Made`) as binding and treat `Reversals / Do-Not-Repeat` as hard constraints — never revert to or re-propose a superseded approach.
+- **Prior open context:** If Step 1 printed `--- PRIOR OPEN CONTEXT ---` (when the newest checkpoint is a sparse stub), include those prior open decisions, reversals, and open promises in the restored summary.
+- **No verification loops:** Skip `git log`, `git diff`, and re-reading checkpointed files. Run `git status -sb` only if workspace drift matters for the next step (e.g., `HEAD_MOVED`, branch mismatch, dirty files).
+- **Commit drift (`HEAD_STATUS:`):**
+  - `HEAD_UNCHANGED` / `HEAD_NOT_CHECKED`: nothing to add.
+  - `HEAD_MOVED <n>`: print `<n> commit(s) landed since this save:` + commits; put **every** item under **Verify first**.
+  - `HEAD_DIVERGED` / `HEAD_UNKNOWN`: print `This checkpoint was saved at {first 7 chars of head}, which is not in this checkout's history (saved on another branch, rebased, reset, or not fetched).` and put every item under **Verify first**.
+  - `HEAD_UNTRACKED`: print `This checkpoint predates commit tracking; restore cannot tell whether work landed after it.` and sort normally.
+- **Sort Remaining Work by provenance** (keep original text & saved order; drop nothing; on `HEAD_MOVED`/`HEAD_DIVERGED`/`HEAD_UNKNOWN` every item goes under **Verify first**):
+  - **Verify first:** `(path assumed)`, `(code read)`, failed `(path run)`, unknown/translated marker, or unmarked write/concrete path.
+  - **Next steps:** successful `(path run)`, `(path read)`, `(target state checked)`, or unmarked abstract items.
+  - Pre-provenance file (zero markers): print `This checkpoint predates provenance markers; items naming commands, paths or writes are listed under Verify first.`
 
-```
-RESUMING CONTEXT
-════════════════════════════════════════
-Title:       {title}
-Branch:      {branch from frontmatter}
-Saved:       {timestamp, human-readable}
-Duration:    Last session was {formatted duration} (if available)
-Status:      {status}
-════════════════════════════════════════
+Present compactly (no ASCII box walls):
 
-### Summary
-{summary from saved file}
+```markdown
+**RESUMING CONTEXT** — {title} (`{branch}`, saved {timestamp}, {status})
+{branch-mismatch / identity / commit-tracking / legacy lines, if any}
+
+### Active Decisions
+{Active Decisions, or legacy Summary + Decisions Made}
+
+### Reversals / Do-Not-Repeat
+{Reversals / dropped approaches, if any}
 
 ### Remaining Work
-{remaining work items}
+Next steps
+{Next steps items, saved order}
 
-### Notes
-{notes}
+Verify first (inspect read-only before executing anything)
+{Verify first items, saved order}
 ```
 
-If the current branch differs from the saved context's branch, note this:
-"This context was saved on branch `{branch}`. You are currently on
-`{current branch}`. You may want to switch branches before continuing."
+If current branch differs from frontmatter `branch:`, add: `"Saved on branch {branch}; currently on {current branch}."`
 
-### Step 3: Offer next steps
+### Step 3: Resume or offer next step
 
-After presenting, ask via AskUserQuestion:
-
-- A) Continue working on the remaining items
-- B) Show the full saved file
-- C) Just needed the context, thanks
-
-If A, summarize the first remaining work item and suggest starting there.
+- **If the user explicitly asked to continue working on a task**: start from the **first Remaining Work item in saved order** — if it is under **Verify first**, inspect read-only before executing it or any later item.
+- **If the user only asked for context (or `AskUserQuestion` is unavailable without an explicit request to continue)**: return the compact restored summary and stop — do not execute saved steps without authorization.
+- **Otherwise (interactive standalone `/context-restore`)**: ask once via `AskUserQuestion`: `A) Continue working` / `B) Show full file` / `C) Done`. On A, follow the same first-item saved-order rule (verify read-only first if under Verify first).
 
 ---
 
 ## If no saved contexts exist
 
-If Step 1 printed `NO_CHECKPOINTS`, tell the user:
+If Step 1 printed `NO_CHECKPOINTS` with no `BELOW_CWD` or `POINTER` line, state in
+one line that nothing was saved with `/context-save`, then rebuild from
+workspace records:
 
-"No saved contexts yet. Run `/context-save` first to save your current working
-state, then `/context-restore` will find it."
+{{SECTION:transcripts}}
+
+If `LEGACY_BUCKET` was printed, relay that earlier checkpoints can be copied with `gstack-slug --adopt-legacy`.
 
 ---
 
 ## Important Rules
 
-- **Never modify code.** This skill only reads saved files and presents them.
-- **Always search across all branches by default.** Cross-branch resume is the
-  whole point. Only filter by branch if the user explicitly asks via a
-  title-fragment match that happens to be branch-specific.
-- **"Most recent" means the filename `YYYYMMDD-HHMMSS` prefix**, not
-  `ls -1t` (filesystem mtime). Filenames are stable across file-system
-  operations; mtime is not.
-- **This is a gstack skill, not a Claude Code built-in.** When the user types
-  `/context-restore`, invoke this skill via the Skill tool.
+- **Never modify code.** Read checkpoints, transcripts, and minimal git state only.
+- **Current branch first, cross-branch fallback;** never present another project's checkpoint as latest.
+- **Respect commit drift and provenance:** verify first on HEAD drift or unverified markers; never jump ahead of an unverified first item.
+- **"Most recent" means `YYYYMMDD-HHMMSS` filename prefix**, not mtime.
+- **Invoke via Skill tool** — `/context-restore` is a gstack skill, not a built-in.

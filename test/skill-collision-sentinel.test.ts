@@ -66,8 +66,7 @@ const KNOWN_BUILTINS: Record<string, string[]> = {
     'stats',          // Session stats
     'usage',          // API usage stats
   ],
-  // Add codex/openclaw/hermes/gbrain
-  // built-in lists when we encounter collisions. Claude Code is the primary
+  // Add external-host built-in lists when we encounter collisions. Claude Code is the primary
   // shadow risk because it's the biggest audience and ships the most
   // frequently; other hosts collide less often.
   // TODO: codex CLI built-ins (login, logout, exec, review, etc. — but we

@@ -1,8 +1,8 @@
 /**
  * Provider adapter interface — uniform contract for Claude, GPT, Gemini.
  *
- * Each adapter wraps an existing runner (session-runner.ts, codex-session-runner.ts,
- * gemini-session-runner.ts) and normalizes its per-provider result shape into the
+ * Each adapter wraps an existing runner or CLI (session-runner.ts,
+ * codex-session-runner.ts, the gemini CLI) and normalizes its per-provider result shape into the
  * RunResult below. The benchmark harness only talks to adapters through this
  * interface, never to the underlying runners directly.
  */
@@ -25,6 +25,8 @@ export interface TokenUsage {
   output: number;
   /** Cached input tokens (Anthropic/OpenAI support). Undefined if provider doesn't report. */
   cached?: number;
+  /** Prompt-cache write tokens (Claude CLI `cache_creation_input_tokens`). Not priced by estimateCostUsd. */
+  cacheWrite?: number;
 }
 
 export type RunError =
@@ -45,6 +47,8 @@ export interface RunResult {
   toolCalls: number;
   /** Actual model ID the provider reports using (may be a variant of the family). */
   modelUsed: string;
+  /** Every model the CLI billed during the run (Claude CLI `modelUsage` keys). Unset if unreported. */
+  modelsBilled?: string[];
   /** If the run failed, error code + human reason. output/tokens may be partial. */
   error?: { code: RunError; reason: string };
 }
@@ -66,7 +70,7 @@ export interface ProviderAdapter {
    * Check whether the provider's CLI binary is present and authenticated.
    * Should never block >2s. Non-throwing: returns { ok: false, reason } on failure.
    */
-  available(): Promise<AvailabilityCheck>;
+  available(opts?: RunOpts): Promise<AvailabilityCheck>;
   /** Run a prompt and return normalized RunResult. Non-throwing. Errors go in result.error. */
   run(opts: RunOpts): Promise<RunResult>;
   /** Estimate USD cost for the reported token usage and model. */

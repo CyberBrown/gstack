@@ -1,0 +1,616 @@
+/**
+ * gstack-checks (/verify's loop, GST-116): detection, the consent boundary,
+ * pregate-owned test selection and the no-false-green verdicts, end to end on
+ * the pregate fixture repo (bare origin + clone, node --test runner, a Windows
+ * lane whose file list comes from a selection manifest command).
+ */
+import { afterEach, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { declaredVerify, healthStack, manifestChecks, quickLine, testVerdict, type Outcome } from '../lib/checks';
+import type { CheckResult } from '../lib/pregate/types';
+import { BASE_PREGATE, ROOT, cleanup, commit, makeFixtureRepo, runBin, write, type FixtureRepo } from './helpers/pregate-fixture';
+
+const repos: FixtureRepo[] = [];
+const dirs: string[] = [];
+afterEach(() => {
+  while (repos.length) cleanup(repos.pop()!);
+  while (dirs.length) fs.rmSync(dirs.pop()!, { recursive: true, force: true });
+});
+
+const TYPECHECK = "const s=require('fs').readFileSync('lib/util.js','utf8');if(s.includes('TYPE_ERROR')){console.error('lib/util.js: TYPE_ERROR');process.exit(2)}";
+const LIST = "require('fs').writeFileSync(process.env.SELECTION_MARK||'/dev/null','ran');if(process.argv.includes('--matrix'))console.log(JSON.stringify({files:['test/windows-paths.test.js']}));else console.log('test/windows-paths.test.js');\n";
+
+function setup(runner = BASE_PREGATE.runner): { repo: FixtureRepo; mark: string; checks: (args: string[], env?: Record<string, string>) => ReturnType<typeof runBin> } {
+  const repo = makeFixtureRepo({
+    prefix: 'gstack-checks-fx-',
+    baseFiles: {
+      'package.json': JSON.stringify({ name: 'fixture', version: '1.0.0', scripts: { test: 'node --test test/*.test.js', typecheck: 'node scripts/typecheck.js' } }, null, 2) + '\n',
+      'scripts/typecheck.js': TYPECHECK + '\n',
+      'scripts/windows-list.js': LIST,
+      '.gstack/pregate.json': JSON.stringify({ ...BASE_PREGATE, runner, dependencies: { ...BASE_PREGATE.dependencies, 'scripts/**': [], 'package.json': [] } }, null, 2) + '\n',
+    },
+  });
+  repos.push(repo);
+  const mark = path.join(repo.root, 'selection-ran');
+  return { repo, mark, checks: (args, env = {}) => runBin(repo, 'gstack-checks', [...args, '--base', 'main'], { SELECTION_MARK: mark, ...env }) };
+}
+const run = (s: ReturnType<typeof setup>, ...extra: string[]) => s.checks(['run', ...extra]);
+
+describe('detection', () => {
+  // Value: protects=/verify reads the same gstack:verify: command gstack-verify-gate runs; fails_when=the TS port and the hook's sed
+  //   disagree on a comment wrapper, backticks, trailing space, or Windows CRLF line endings; why_new=the port is new; seam=the hook's own sed line; no_claim=none
+  test('declaredVerify matches gstack-verify-gate\'s sed on the same text', () => {
+    const hook = fs.readFileSync(path.join(ROOT, 'bin/gstack-verify-gate'), 'utf8');
+    const sed = /CMD="\$\(sed -n '([^']+)'/.exec(hook)![1];
+    const cases: Array<[string, string | null]> = [
+      ['<!-- gstack:verify: bun test -->', 'bun test'],
+      ['  gstack:verify:   ' + '\u0060npm run check\u0060  ', 'npm run check'],
+      ['intro\ngstack:verify: make test\ngstack:verify: second', 'make test'],
+      ['no declaration here', null],
+      ['gstack:verify:   ', null],
+      ['gstack:verify: bun test\r\n', 'bun test'],
+      ['<!-- gstack:verify: bun test -->\r\n', 'bun test'],
+      ['  gstack:verify:   ' + '\u0060npm run check\u0060  \r\n', 'npm run check'],
+      ['intro\r\ngstack:verify: make test\r\ngstack:verify: second\r\n', 'make test'],
+      ['gstack:verify:   \r\n', null],
+    ];
+    for (const [text, expected] of cases) {
+      const r = spawnSync('sh', ['-c', `sed -n '${sed}' | head -1`], { input: text + '\n', encoding: 'utf8', timeout: 10_000 });
+      const viaSed = r.stdout.replace(/\n$/, '').split('-->')[0].replace(/\u0060/g, '').replace(/\s+$/, '');
+      expect(viaSed || null).toBe(expected);
+      expect(declaredVerify(text)).toBe(viaSed || null);
+    }
+  });
+
+  // Value: protects=a Health Stack section replaces manifest detection and leaves tests to pregate; manifests never invent a tool;
+  //   fails_when=test rows run twice or a tsc/eslint command appears for a project that does not declare the tool; why_new=detection is
+  //   new; seam=none; no_claim=which commands succeed
+  test('Health Stack rows and manifest checks', () => {
+    expect(healthStack('# x\n## Health Stack\n\n- typecheck: tsc --noEmit\n- test: bun test\n- shell: shellcheck *.sh\n## Next\n- lint: nope\n').map(c => [c.name, c.command]))
+      .toEqual([['typecheck', 'tsc --noEmit'], ['shell', 'shellcheck *.sh']]);
+    // A repeated key keeps both checks under their own names, and a tests row is pregate's, so status never reads one verdict for two checks.
+    expect(healthStack('## Health Stack\n- lint: eslint .\n- lint: stylelint "**/*.css"\n- lint: oxlint\n- tests: npm test\n').map(c => c.name)).toEqual(['lint', 'lint-2', 'lint-3']);
+    expect(healthStack('## Health Stack\n- lint: eslint .\n- lint-2: oxlint\n- lint: stylelint x\n').map(c => c.name)).toEqual(['lint', 'lint-2', 'lint-3']);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-checks-manifest-'));
+    dirs.push(dir);
+    fs.writeFileSync(path.join(dir, 'tsconfig.json'), '{}');
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { build: 'vite build' } }));
+    expect(manifestChecks(dir).map(c => c.command)).toEqual(['npm run build']);
+    fs.writeFileSync(path.join(dir, 'bun.lock'), '');
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { lint: 'eslint .' }, devDependencies: { typescript: '5' } }));
+    fs.writeFileSync(path.join(dir, 'go.mod'), 'module x\n');
+    expect(manifestChecks(dir).map(c => c.command)).toEqual(['bunx tsc --noEmit', 'bun run lint', 'go vet ./...', `go build -o ${process.platform === 'win32' ? 'NUL' : '/dev/null'} ./...`]);
+    // Clippy is a rustup component Cargo.toml does not declare: it runs only when the repo opts in.
+    const rs = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-checks-rs-'));
+    dirs.push(rs);
+    fs.writeFileSync(path.join(rs, 'Cargo.toml'), '[package]\nname = "x"\n');
+    expect(manifestChecks(rs).map(c => c.command)).toEqual(['cargo check --all-targets']);
+    fs.writeFileSync(path.join(rs, 'Cargo.toml'), '[package]\nname = "x"\n[lints.clippy]\npedantic = "warn"\n');
+    expect(manifestChecks(rs).map(c => c.command)).toEqual(['cargo check --all-targets', 'cargo clippy --all-targets']);
+    const py = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-checks-py-'));
+    dirs.push(py);
+    expect(manifestChecks(py)).toEqual([]);
+    fs.writeFileSync(path.join(py, 'pyproject.toml'), '[tool.ruff]\nline-length = 100\n[tool.mypy]\nstrict = true\n');
+    expect(manifestChecks(py).map(c => c.command)).toEqual(['ruff check .', 'mypy .']);
+  });
+});
+
+describe('testVerdict', () => {
+  // Value: protects=only a pregate pass is green; fails_when=an unmapped file, a zero-run selection, a stall or an incomplete run reads
+  //   PASS; why_new=the mapping is new; seam=pregate's CheckResult codes; no_claim=pregate's own classification
+  test('maps pregate lanes results without a false green', () => {
+    const r = (x: Partial<CheckResult>): CheckResult => ({ id: 'lanes', stage: 'tests', status: 'pass', inputs: {}, ...x } as CheckResult);
+    expect(testVerdict(r({ status: 'fail', code: 'PREGATE_NO_LANE', detail: '1 touched file(s) with no test lane: a.js' })).verdict).toBe('UNMAPPED');
+    expect(testVerdict(r({ status: 'warn', code: 'PREGATE_NO_POLICY', detail: 'x' })).verdict).toBe('UNMAPPED');
+    expect(testVerdict(r({ status: 'fail', code: 'PREGATE_LANE_FAILED', detail: 'ZERO-RUN: the runner reported 0 tests' })).verdict).toBe('ZERO_RUN');
+    expect(testVerdict(r({ status: 'incomplete', code: 'PREGATE_STALLED', detail: 'stalled' })).verdict).toBe('TIMEOUT');
+    expect(testVerdict(r({ status: 'incomplete', code: 'PREGATE_INCOMPLETE', detail: 'no test runner detected' })).verdict).toBe('INCOMPLETE');
+    expect(testVerdict(r({ status: 'incomplete', cause: 'environment', detail: 'not on PATH' } as Partial<CheckResult>)).verdict).toBe('ENV');
+    const owed = testVerdict(r({ status: 'requires-remote', remote: [{ lane: 'windows.yml/windows-shard', receipt: null } as any] }));
+    expect([owed.verdict, owed.notCovered]).toEqual(['PASS', ['windows.yml/windows-shard']]);
+  });
+});
+
+describe('quickLine', () => {
+  // Value: protects=the pre-commit line is red on a zero-run, incomplete or timed-out check and never green when nothing reached a
+  //   result; fails_when=ZERO_RUN/INCOMPLETE/TIMEOUT leave the red set, or an all-ENV run reads VERIFY PASS; why_new=the fixture test only
+  //   reaches PASS, FAIL and UNMAPPED; seam=none; no_claim=the wording after the VERIFY token
+  test('classifies red, not-run and passed outcomes', () => {
+    const o = (name: string, verdict: Outcome['verdict']): Outcome => ({ name, verdict, ms: 100, detail: 'exit 1', lines: [] });
+    expect(quickLine([o('typecheck', 'ENV'), o('tests', 'ENV')])).toEqual({ red: [], line: 'VERIFY skipped: nothing ran to a result (typecheck ENV, tests ENV)' });
+    expect(quickLine([o('typecheck', 'PASS'), o('tests', 'TIMEOUT')]).line).toBe('VERIFY FAIL: tests TIMEOUT');
+    expect(quickLine([o('typecheck', 'ENV'), o('tests', 'TIMEOUT')]).red.map(r => r.name)).toEqual(['tests']);
+    expect(quickLine([]).line).toBe('VERIFY skipped: nothing ran to a result (no checks)');
+    expect(quickLine([o('typecheck', 'PASS'), o('tests', 'ZERO_RUN')]).line).toMatch(/^VERIFY FAIL: tests ZERO_RUN/);
+    expect(quickLine([o('tests', 'INCOMPLETE')]).red.map(r => r.name)).toEqual(['tests']);
+    expect(quickLine([o('typecheck', 'FAIL')]).line).toBe('VERIFY FAIL: typecheck exit 1');
+    expect(quickLine([o('typecheck', 'PASS'), o('tests', 'TOO_BROAD')]).line).toBe('VERIFY PASS: typecheck in 0.2s (not run: tests TOO_BROAD)');
+  });
+});
+
+describe('gstack-checks on a fixture repo', () => {
+  // Value: protects=nothing runs before consent, including pregate's selection manifest command, and any change to a check or a
+  //   selection command needs consent again; fails_when=an untrusted or edited command executes; why_new=the boundary is new;
+  //   seam=the fixture's selection command writes a marker when it runs; no_claim=the trust grant log's contents
+  // #4407: an agent app that starts every session in a fresh git worktree asked for trust every time.
+  test('trust covers every worktree of the repository while the command set matches', () => {
+    const s = setup();
+    expect(s.checks(['trust']).status).toBe(0);
+    const wt = path.join(s.repo.root, 'wt-two');
+    s.repo.git('worktree', 'add', '-q', wt, '-b', 'scratch');
+    const inWorktree = (args: string[]) => runBin(s.repo, 'gstack-checks', [...args, '--base', 'main'], { SELECTION_MARK: s.mark }, wt);
+    expect(inWorktree(['detect']).out).toContain('TRUST trusted');
+    write(wt, 'package.json', JSON.stringify({ name: 'fixture', version: '1.0.0', scripts: { test: 'node --test test/*.test.js', typecheck: 'node scripts/other.js' } }, null, 2) + '\n');
+    expect(inWorktree(['detect']).out).toContain('TRUST untrusted');
+    expect(s.checks(['detect']).out).toContain('TRUST trusted');
+  });
+
+  test('a folder whose .git file points at a trusted repository, without being its worktree, still asks', () => {
+    const s = setup();
+    expect(s.checks(['trust']).status).toBe(0);
+    const forged = path.join(s.repo.root, 'forged');
+    fs.cpSync(s.repo.work, forged, { recursive: true, filter: src => path.basename(src) !== '.git' });
+    fs.writeFileSync(path.join(forged, '.git'), `gitdir: ${path.join(s.repo.work, '.git')}\n`);
+    expect(runBin(s.repo, 'gstack-checks', ['detect', '--base', 'main'], { SELECTION_MARK: s.mark }, forged).out).toContain('TRUST untrusted');
+  });
+
+  test('consent covers the checks and the selection manifest commands', () => {
+    const s = setup();
+    commit(s.repo, { 'lib/util.js': 'exports.add = (a, b) => b + a;\n' });
+    const refused = run(s);
+    expect(refused.status).toBe(3);
+    expect(refused.err).toContain('CHECKS_CONSENT_REQUIRED');
+    expect(fs.existsSync(s.mark)).toBe(false);
+    expect(s.checks(['detect']).out).toContain('TRUST untrusted');
+    expect(fs.existsSync(s.mark)).toBe(false);
+    expect(s.checks(['trust']).status).toBe(0);
+    const green = run(s);
+    expect(green.out).toContain('CHECK typecheck PASS');
+    expect(green.out).toContain('CHECK tests PASS');
+    expect(green.status).toBe(0);
+    expect(s.checks(['status']).out).toMatch(/^READY_FOR_SHIP tree=\w+ checks=typecheck,tests not_covered=/);
+    // A changed check command needs consent again.
+    write(s.repo.work, 'package.json', JSON.stringify({ name: 'fixture', scripts: { typecheck: 'node scripts/typecheck.js --strict' } }) + '\n');
+    expect(run(s).status).toBe(3);
+    expect(s.checks(['status']).out).toStartWith('NOT_READY');
+    s.repo.git('checkout', '-q', '--', 'package.json');
+    // A selection manifest command changed on the base needs consent before anything executes.
+    s.repo.git('checkout', '-q', 'main');
+    write(s.repo.work, '.gstack/pregate.json', JSON.stringify({ ...BASE_PREGATE, selection: { 'windows.yml/windows-shard': 'node scripts/windows-list.js --changed' }, dependencies: { ...BASE_PREGATE.dependencies, 'scripts/**': [], 'package.json': [] } }, null, 2) + '\n');
+    s.repo.git('commit', '-q', '-am', 'policy');
+    s.repo.git('push', '-q', 'origin', 'main');
+    s.repo.git('checkout', '-q', 'feature');
+    fs.rmSync(s.mark, { force: true });
+    const again = run(s);
+    expect(again.status).toBe(3);
+    expect(fs.existsSync(s.mark)).toBe(false);
+  }, 60_000);
+
+  // Value: protects=a source change that breaks an untouched test is a red to fix, not a pre-existing one; an unmapped file and a
+  //   zero-run selection are never green; status never reports ready from a red or stale run; fails_when=any of those reads green;
+  //   why_new=the verdicts are new; seam=pregate's real selection and runner; no_claim=output wording beyond the verdict tokens
+  test('reds, unmapped and status', () => {
+    const s = setup();
+    expect(s.checks(['trust']).status).toBe(0);
+    expect(s.checks(['status']).out).toStartWith('NOT_READY');
+    commit(s.repo, { 'lib/util.js': 'exports.add = (a, b) => a - b;\n' });
+    const red = run(s);
+    expect(red.status).toBe(1);
+    expect(red.out).toContain('CHECK tests FAIL');
+    expect(s.checks(['status']).out).toContain('tests=FAIL');
+    write(s.repo.work, 'lib/util.js', 'exports.add = (a, b) => a + b; // TYPE_ERROR\n');
+    const typeRed = run(s, '--only', 'typecheck');
+    expect(typeRed.out).toContain('CHECK typecheck FAIL');
+    expect(typeRed.out).toContain('| lib/util.js: TYPE_ERROR');
+    write(s.repo.work, 'lib/util.js', 'exports.add = (a, b) => a + b;\n');
+    write(s.repo.work, 'lib/orphan.js', 'exports.lonely = () => 2;\n');
+    const unmapped = run(s);
+    expect(unmapped.out).toContain('CHECK tests UNMAPPED');
+    expect(unmapped.status).toBe(1);
+    s.repo.git('checkout', '-q', '--', 'lib/orphan.js');
+    expect(run(s).status).toBe(0);
+    expect(s.checks(['status']).status).toBe(0);
+    write(s.repo.work, 'README.md', '# changed after the run\n');
+    expect(s.checks(['status']).out).toContain('the last run was at');
+  }, 60_000);
+
+  // Value: protects=two --only runs at one tree add up to READY, and a tree that changes during a run is never green; bad arguments
+  //   run nothing; fails_when=a partial rerun drops the other verdicts, a run that edited the tree reads PASS, or an unknown --only name
+  //   is ignored; why_new=the ledger merge and tree re-check are new; seam=a declared check that writes a file; no_claim=signals
+  test('partial runs, a tree moved mid-run and argument errors', () => {
+    const s = setup();
+    expect(s.checks(['trust']).status).toBe(0);
+    commit(s.repo, { 'lib/util.js': 'exports.add = (a, b) => b + a;\n' });
+    expect(run(s, '--only', 'typecheck').status).toBe(0);
+    expect(s.checks(['status']).out).toContain('tests=not run');
+    expect(run(s, '--only', 'tests').status).toBe(0);
+    expect(s.checks(['status']).out).toStartWith('READY_FOR_SHIP');
+    expect(run(s, '--only', 'nope').status).toBe(64);
+    expect(run(s, '--timeout', '0').status).toBe(64);
+    expect(s.checks(['--base']).status).toBe(64);
+    write(s.repo.work, 'CLAUDE.md', 'gstack:verify: node -e "require(\'fs\').writeFileSync(\'touched.txt\', \'x\')"\n');
+    commit(s.repo, {});
+    expect(s.checks(['trust']).status).toBe(0);
+    const moved = run(s, '--only', 'verify');
+    expect(moved.out).toContain('CHECK verify INCOMPLETE');
+    expect(moved.status).toBe(1);
+  }, 60_000);
+
+  // Value: protects=the pass Claude Code triggers before a commit never asks for consent, never stops on a missing remote and ends
+  //   with one VERIFY line, red only on a real failure; fails_when=an untrusted command runs, a no-remote repo exits non-zero, an
+  //   unmapped file blocks a commit, or the off switch still runs checks; why_new=quick is new (GST-3150); seam=pregate's real
+  //   selection and the fixture's selection marker; no_claim=the wording after the VERIFY token
+  test('quick: the pre-commit pass skips instead of stopping and ends with one line', () => {
+    const s = setup();
+    const quick = (env: Record<string, string> = {}) => s.checks(['quick'], env);
+    const last = (out: string) => out.trim().split('\n').at(-1) ?? '';
+    commit(s.repo, { 'lib/util.js': 'exports.add = (a, b) => b + a;\n' });
+    const untrusted = quick();
+    expect(untrusted.status).toBe(0);
+    expect(untrusted.out).toMatch(/^VERIFY skipped: .*not trusted/);
+    expect(fs.existsSync(s.mark)).toBe(false);
+    expect(s.checks(['trust']).status).toBe(0);
+    const green = quick();
+    expect(green.status).toBe(0);
+    expect(last(green.out)).toMatch(/^VERIFY PASS: typecheck, tests in [\d.]+s$/);
+    write(s.repo.work, 'lib/util.js', 'exports.add = (a, b) => a - b;\n');
+    const red = quick();
+    expect(red.status).toBe(1);
+    expect(last(red.out)).toMatch(/^VERIFY FAIL: tests /);
+    write(s.repo.work, 'lib/util.js', 'exports.add = (a, b) => b + a;\n');
+    write(s.repo.work, 'lib/orphan.js', 'exports.lonely = () => 2;\n');
+    const unmapped = quick();
+    expect(unmapped.status).toBe(0);
+    expect(last(unmapped.out)).toMatch(/^VERIFY PASS: typecheck in [\d.]+s \(not run: tests UNMAPPED\)$/);
+    const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-checks-noremote-'));
+    dirs.push(bare);
+    expect(spawnSync('git', ['init', '-q'], { cwd: bare, timeout: 30_000 }).status).toBe(0);
+    write(bare, 'calc.py', 'def add(a, b):\n    return a + b\n');
+    const noRemote = runBin(s.repo, 'gstack-checks', ['quick'], {}, bare);
+    expect(noRemote.status).toBe(0);
+    expect(noRemote.out).toMatch(/^VERIFY skipped: no origin\/\S+ to compare against .*\(POLICY_SOURCE_UNAVAILABLE\)\n$/);
+    fs.appendFileSync(path.join(s.repo.env.GSTACK_HOME, 'config.yaml'), 'verify_before_commit: off\n');
+    const retired = quick();
+    expect(retired.status).toBe(0);
+    expect(last(retired.out)).toMatch(/^VERIFY PASS: /);
+  }, 60_000);
+
+  // Value: protects=a check that times out fails the pre-commit pass, and the pass ends with its line inside its --timeout, so a
+  //   10-minute Bash call always sees it; fails_when=a timed-out check reads VERIFY PASS (not run), or each check gets the whole
+  //   --timeout again; why_new=GST-3201; seam=the real quick pass on the fixture repo with a typecheck that never exits; no_claim=
+  //   Claude Code's own Bash limit
+  test('quick: a timeout is a red, and --timeout bounds the whole pass', () => {
+    const s = setup();
+    commit(s.repo, { 'lib/util.js': 'exports.add = (a, b) => b + a;\n' });
+    expect(s.checks(['trust']).status).toBe(0);
+    write(s.repo.work, 'scripts/typecheck.js', 'setTimeout(() => {}, 30000);\n');
+    const started = Date.now();
+    const slow = s.checks(['quick', '--timeout', '3']);
+    expect(slow.status).toBe(1);
+    expect(slow.out.trim().split('\n').at(-1)).toMatch(/^VERIFY FAIL: typecheck TIMEOUT, tests TIMEOUT/);
+    expect(Date.now() - started).toBeLessThan(20_000);
+  }, 60_000);
+
+  // Value: protects=a selection that runs zero tests is not green; fails_when=exit 0 with no test counted reads PASS; why_new=the
+  //   verdict is new; seam=pregate's runner summary (a bats stub printing an empty TAP plan); no_claim=node --test, which counts
+  //   each file as a test, so an empty file there is not a zero run
+  test('zero-run selection', () => {
+    const z = setup('bats {files}');
+    expect(z.checks(['trust']).status).toBe(0);
+    const stub = path.join(z.repo.root, 'bin-stub');
+    fs.mkdirSync(stub, { recursive: true });
+    fs.writeFileSync(path.join(stub, 'bats'), "#!/bin/sh\nprintf '1..0\\n'\n", { mode: 0o755 });
+    write(z.repo.work, 'test/empty.test.js', "require('../lib/util.js');\n");
+    const zero = z.checks(['run', '--only', 'tests'], { PATH: `${stub}:${process.env.PATH ?? ''}` });
+    expect(zero.out).toContain('CHECK tests ZERO_RUN');
+    expect(zero.status).toBe(1);
+  }, 60_000);
+
+  // Value: protects=private 0o600 raw logs on both runCommand and runTests, first-failure recovery across 4 layers, and raw
+  //   environment classification even when early ENOSPC is buried by trailing output; fails_when=logs are world-readable,
+  //   early ENOSPC misclassifies as FAIL, or tests drops its structured log path; why_new=4-layer truncation fix;
+  //   seam=real gstack-checks run and quick on fixture repo; no_claim=Windows ACL bits (mode check is POSIX-only)
+  test('preserves private 0o600 logs, early failure excerpt, and raw env classification on both command and tests', () => {
+    const s = setup();
+    expect(s.checks(['trust']).status).toBe(0);
+    commit(s.repo, { 'lib/util.js': 'exports.add = (a, b) => a - b;\n' });
+    write(s.repo.work, 'scripts/typecheck.js', [
+      'console.error("ENOSPC: no space left on device // EARLY_ENV_ERROR");',
+      'for (let i = 0; i < 120; i++) console.log("trailing noise " + i);',
+      'process.exit(1);',
+    ].join('\n') + '\n');
+    const r = run(s);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('CHECK typecheck ENV');
+    expect(r.out).toContain('disk: ENOSPC');
+    expect(r.out).toContain('EARLY_ENV_ERROR');
+    expect(r.out).toContain('CHECK tests FAIL');
+    const logs = [...r.out.matchAll(/^  log: (.+)$/gm)].map(m => m[1]!.trim());
+    expect(logs).toHaveLength(2);
+    if (process.platform !== 'win32') {
+      for (const p of logs) expect(fs.statSync(p).mode & 0o777).toBe(0o600);
+    }
+  }, 60_000);
+
+  // Value: protects=a green test run beside an unmapped file under no policy keeps the unmapped file list and PREGATE_STARTER
+  //   lines instead of replacing them with the passing test log; fails_when=runTests reads the passing lanes.log on UNMAPPED;
+  //   why_new=pass-1 review catch; seam=real gstack-checks run on a no-policy fixture repo; no_claim=none
+  test('no-policy UNMAPPED keeps unmapped file names and PREGATE_STARTER when selected tests pass', () => {
+    const repo = makeFixtureRepo({ pregate: null, prefix: 'gstack-checks-nopolicy-' });
+    repos.push(repo);
+    commit(repo, { 'lib/orphan.js': 'exports.lonely = () => 2;\n', 'lib/util.js': 'exports.add = (a, b) => b + a;\n' });
+    expect(runBin(repo, 'gstack-checks', ['trust', '--base', 'main']).status).toBe(0);
+    const r = runBin(repo, 'gstack-checks', ['run', '--base', 'main']);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('CHECK tests UNMAPPED');
+    expect(r.out).toContain('lib/orphan.js');
+    expect(r.out).toContain('PREGATE_STARTER: begin .gstack/pregate.json');
+  }, 60_000);
+
+  // Value: protects=a red test run beside an unmapped file under no policy keeps PREGATE_STARTER and unmapped names beside the failure excerpt;
+  //   fails_when=runTests replaces all r.lines with the raw log excerpt; why_new=pass-2 specialist catch;
+  //   seam=real gstack-checks run on a no-policy fixture repo; no_claim=none
+  test('no-policy red tests keep starter and unmapped names beside the failure excerpt', () => {
+    const repo = makeFixtureRepo({ pregate: null, prefix: 'gstack-checks-nopolicy-red-' });
+    repos.push(repo);
+    commit(repo, { 'lib/orphan.js': 'exports.lonely = () => 2;\n', 'lib/util.js': 'exports.add = (a, b) => a - b;\n' });
+    expect(runBin(repo, 'gstack-checks', ['trust', '--base', 'main']).status).toBe(0);
+    const r = runBin(repo, 'gstack-checks', ['run', '--base', 'main']);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('CHECK tests FAIL');
+    expect(r.out).toContain('PREGATE_STARTER: begin .gstack/pregate.json');
+    expect(r.out).toContain('lib/orphan.js');
+    expect(r.out).toContain('TODO lib/orphan.js: no test lane and no nearby test');
+  }, 60_000);
+
+  // Value: protects=a timeout-only policy declaring no lanes still keeps its no lane policy line and trailing TODO lines after PREGATE_STARTER: end when tests fail;
+  //   fails_when=extractLanesContext drops no lane policy: or stops keeping lines at PREGATE_STARTER: end;
+  //   why_new=no lane policy and trailing TODO lines were previously dropped on simultaneous red test runs;
+  //   seam=real gstack-checks run and quick on a fixture repo with a no-lane pregate.json; no_claim=none
+  test('no-lane-policy red tests keep no lane policy, starter block, and trailing TODO lines beside failure excerpt', () => {
+    const repo = makeFixtureRepo({
+      pregate: { $schema: BASE_PREGATE.$schema, timeout_s: 120 },
+      prefix: 'gstack-checks-nolanepolicy-red-',
+    });
+    repos.push(repo);
+    commit(repo, {
+      'standalone/lonely.js': 'exports.lonely = () => 2;\n',
+      'lib/util.js': 'exports.add = (a, b) => a - b;\n',
+    });
+    expect(runBin(repo, 'gstack-checks', ['trust', '--base', 'main']).status).toBe(0);
+    const r = runBin(repo, 'gstack-checks', ['run', '--base', 'main']);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('CHECK tests FAIL');
+    expect(r.out).toContain('no lane policy: standalone/lonely.js');
+    expect(r.out).toContain('PREGATE_STARTER: begin .gstack/pregate.json');
+    expect(r.out).toContain('PREGATE_STARTER: end');
+    expect(r.out).toContain('TODO standalone/lonely.js: no test lane and no nearby test');
+
+    // Negative control: quick stays strictly within 10 lines and does not dump the starter block
+    const q = runBin(repo, 'gstack-checks', ['quick', '--base', 'main']);
+    expect(q.status).toBe(1);
+    const pipeLines = q.out.split(/\r?\n/).filter(l => l.startsWith('  | '));
+    expect(pipeLines.length).toBeGreaterThan(0);
+    expect(pipeLines.length).toBeLessThanOrEqual(10);
+    expect(q.out).not.toContain('PREGATE_STARTER: begin');
+  }, 60_000);
+
+  // Value: protects=45+ unmapped TODO lines under a no-lane policy cannot crowd out no lane policy or PREGATE_STARTER on a red test run;
+  //   fails_when=unbounded TODO lines push combined output past MAX_FAIL_LINES and re-truncation evicts the warning and starter block;
+  //   why_new=pass-1 adversarial review catch; seam=real gstack-checks run on a fixture repo with 45 unmapped files; no_claim=none
+  test('many starter TODOs on a red test run budget trailing TODOs so no lane policy and starter stay visible', () => {
+    const repo = makeFixtureRepo({
+      pregate: { $schema: BASE_PREGATE.$schema, timeout_s: 120 },
+      prefix: 'gstack-checks-many-todos-',
+    });
+    repos.push(repo);
+    const edits: Record<string, string> = {
+      'lib/util.js': 'exports.add = (a, b) => a - b;\n',
+      'test/util.test.js': [
+        "const test = require('node:test');",
+        "const assert = require('node:assert');",
+        "const { add } = require('../lib/util.js');",
+        'console.log("TODO runner-spurious: not a starter line");',
+        'console.log("  TODO indented-spurious: not a starter line");',
+        'console.log("setup line 1");',
+        'console.log("setup line 2");',
+        "test('adds', () => assert.strictEqual(add(1, 2), 3));",
+        'for (let i = 1; i <= 20; i++) test("passing follow-up " + i, () => assert.strictEqual(i, i));',
+      ].join('\n') + '\n',
+    };
+    for (let i = 1; i <= 45; i++) {
+      edits[`standalone/orphan-${String(i).padStart(2, '0')}.js`] = `exports.n = ${i};\n`;
+    }
+    commit(repo, edits);
+    expect(runBin(repo, 'gstack-checks', ['trust', '--base', 'main']).status).toBe(0);
+    const r = runBin(repo, 'gstack-checks', ['run', '--base', 'main']);
+    expect(r.status).toBe(1);
+    const pipeLines = r.out.split(/\r?\n/).filter(l => l.startsWith('  | '));
+    expect(pipeLines.length).toBeLessThanOrEqual(40);
+    expect(Math.max(...pipeLines.map(l => l.length))).toBeLessThanOrEqual(435);
+    expect(r.out).toContain('CHECK tests FAIL');
+    expect(r.out).toContain('no lane policy:');
+    expect(r.out).toContain('PREGATE_STARTER: begin .gstack/pregate.json');
+    expect(r.out).toContain('PREGATE_STARTER: end');
+    expect(r.out).toContain('TODO standalone/orphan-01.js:');
+    expect(r.out).toMatch(/\.\.\. \d+ more TODO line\(s\) omitted \.\.\./);
+    expect(r.out).not.toContain('  | TODO runner-spurious:');
+    expect(r.out).not.toContain('  |   TODO indented-spurious:');
+  }, 60_000);
+
+  // Value: protects=an oversized starter JSON (15+ suggested mappings) plus TODOs stays within MAX_FAIL_LINES without dropping no lane policy or leaving a dangling PREGATE_STARTER: end;
+  //   fails_when=fixed starter JSON lines bypass the context line budget and trigger second truncation in bin/gstack-checks;
+  //   why_new=pass-2 outside-voice and red-team catch; seam=real gstack-checks run on a fixture repo with 15 mapped suggestions and 5 orphan TODOs; no_claim=none
+  test('oversized starter JSON on a red run summarizes starter cleanly so no lane policy and TODOs survive', () => {
+    const repo = makeFixtureRepo({
+      pregate: { $schema: BASE_PREGATE.$schema, timeout_s: 120 },
+      baseFiles: {
+        'pkg/sample.test.js': "const test = require('node:test');\ntest('sample', () => {});\n",
+      },
+      prefix: 'gstack-checks-big-starter-',
+    });
+    repos.push(repo);
+    const edits: Record<string, string> = {
+      'lib/util.js': 'exports.add = (a, b) => a - b;\n',
+    };
+    for (let i = 1; i <= 15; i++) {
+      edits[`pkg/mod-${String(i).padStart(2, '0')}.js`] = `exports.m = ${i};\n`;
+    }
+    for (let i = 1; i <= 5; i++) {
+      edits[`standalone/lone-${String(i).padStart(2, '0')}.js`] = `exports.n = ${i};\n`;
+    }
+    commit(repo, edits);
+    expect(runBin(repo, 'gstack-checks', ['trust', '--base', 'main']).status).toBe(0);
+    const r = runBin(repo, 'gstack-checks', ['run', '--base', 'main']);
+    expect(r.status).toBe(1);
+    const pipeLines = r.out.split(/\r?\n/).filter(l => l.startsWith('  | '));
+    expect(pipeLines.length).toBeLessThanOrEqual(40);
+    expect(Math.max(...pipeLines.map(l => l.length))).toBeLessThanOrEqual(435);
+    expect(r.out).toContain('CHECK tests FAIL');
+    expect(r.out).toContain('no lane policy:');
+    expect(r.out).toContain('PREGATE_STARTER: omitted (');
+    expect(r.out).toContain('gstack-pregate init');
+    expect(r.out).not.toContain('PREGATE_STARTER: end');
+    expect(r.out).toContain('TODO standalone/lone-01.js:');
+    expect(r.out).toContain('TODO standalone/lone-05.js:');
+  }, 60_000);
+
+  // Value: protects=lanes environment classification stays on the last 25 raw lines so an earlier rateLimit/quota line cannot relabel a diff failure as ENV;
+  //   fails_when=classifyCommandEnvironment scans earlier runner output above the 25-line raw tail; why_new=pass-2 red-team catch;
+  //   seam=real gstack-checks run + quick on a fixture repo with a custom runner; no_claim=none
+  test('an environment-looking line far above a diff failure stays FAIL, never ENV', () => {
+    const repo = makeFixtureRepo({
+      prefix: 'gstack-checks-envwin-',
+      baseFiles: {
+        'scripts/runner.js': "console.log('starting with rateLimit=10 per second');for(let i=0;i<40;i++)console.log('boot line '+i);for(const f of process.argv.slice(2))require(require('path').resolve(f));\n",
+        '.gstack/pregate.json': JSON.stringify({ ...BASE_PREGATE, runner: 'node scripts/runner.js {files}', dependencies: { ...BASE_PREGATE.dependencies, 'scripts/**': [] } }) + '\n',
+      },
+    });
+    repos.push(repo);
+    commit(repo, { 'lib/util.js': "throw new TypeError('broken module');\n" });
+    expect(runBin(repo, 'gstack-checks', ['trust', '--base', 'main']).status).toBe(0);
+    const r = runBin(repo, 'gstack-checks', ['run', '--base', 'main']);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('CHECK tests FAIL');
+    expect(r.out).not.toContain('CHECK tests ENV');
+    const q = runBin(repo, 'gstack-checks', ['quick', '--base', 'main']);
+    expect(q.status).toBe(1);
+    expect(q.out).toContain('VERIFY FAIL');
+  }, 60_000);
+
+  test('master-only repositories resolve origin/master without falling back to origin/main', () => {
+    const repo = makeFixtureRepo({
+      prefix: 'gstack-checks-master-',
+      baseFiles: {
+        'package.json': JSON.stringify({ name: 'fixture', version: '1.0.0', scripts: { test: 'node --test test/*.test.js', typecheck: 'node scripts/typecheck.js' } }, null, 2) + '\n',
+        'scripts/typecheck.js': TYPECHECK + '\n',
+        'scripts/windows-list.js': LIST,
+        '.gstack/pregate.json': JSON.stringify({ ...BASE_PREGATE, dependencies: { ...BASE_PREGATE.dependencies, 'scripts/**': [], 'package.json': [] } }, null, 2) + '\n',
+      },
+    });
+    repos.push(repo);
+    // Convert the fixture to a genuine master-only repository with no main or origin/main refs.
+    repo.git('branch', '-m', 'main', 'master');
+    repo.git('push', '-q', 'origin', 'master');
+    repo.git('--git-dir', repo.origin, 'symbolic-ref', 'HEAD', 'refs/heads/master');
+    repo.git('push', '-q', 'origin', '--delete', 'main');
+    repo.git('remote', 'set-head', 'origin', 'master');
+
+    commit(repo, { 'lib/util.js': 'exports.add = (a, b) => b + a;\n' });
+
+    const detWithHead = runBin(repo, 'gstack-checks', ['detect']);
+    expect(detWithHead.status, detWithHead.err).toBe(0);
+    expect(detWithHead.out).toContain('TESTS pregate selection against origin/master');
+    expect(detWithHead.err).not.toContain('origin/main is not a resolvable commit');
+
+    // Also works when origin/HEAD is absent (falls back to origin/master).
+    repo.git('symbolic-ref', '-d', 'refs/remotes/origin/HEAD');
+    const detNoHead = runBin(repo, 'gstack-checks', ['detect']);
+    expect(detNoHead.status, detNoHead.err).toBe(0);
+    expect(detNoHead.out).toContain('TESTS pregate selection against origin/master');
+    expect(detNoHead.err).not.toContain('origin/main is not a resolvable commit');
+
+    // Also works when checked out directly on master with origin/master present.
+    repo.git('checkout', '-q', 'master');
+    try {
+      const detOnMaster = runBin(repo, 'gstack-checks', ['detect']);
+      expect(detOnMaster.status, detOnMaster.err).toBe(0);
+      expect(detOnMaster.out).toContain('TESTS pregate selection against origin/master');
+      expect(detOnMaster.err).not.toContain('origin/main is not a resolvable commit');
+    } finally {
+      repo.git('checkout', '-q', 'feature');
+    }
+
+    expect(runBin(repo, 'gstack-checks', ['trust']).status).toBe(0);
+    const ran = runBin(repo, 'gstack-checks', ['run']);
+    expect(ran.status, ran.err).toBe(0);
+    expect(ran.out).toContain('CHECK tests PASS');
+    expect(runBin(repo, 'gstack-checks', ['status']).out).toStartWith('READY_FOR_SHIP');
+
+    // Offline master-only checkout with no remote-tracking refs references origin/master, never origin/main.
+    const offlineMaster = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-checks-offline-master-'));
+    dirs.push(offlineMaster);
+    const gitEnv = { ...process.env, ...repo.env };
+    expect(spawnSync('git', ['init', '-q', '-b', 'master'], { cwd: offlineMaster, env: gitEnv, timeout: 30_000 }).status).toBe(0);
+    write(offlineMaster, 'app.js', 'exports.x = 1;\n');
+    expect(spawnSync('git', ['add', '-A'], { cwd: offlineMaster, env: gitEnv, timeout: 30_000 }).status).toBe(0);
+    expect(spawnSync('git', ['commit', '-qm', 'init'], { cwd: offlineMaster, env: gitEnv, timeout: 30_000 }).status).toBe(0);
+
+    const offDetect = runBin(repo, 'gstack-checks', ['detect'], {}, offlineMaster);
+    expect(offDetect.status).toBe(3);
+    expect(offDetect.err).toContain('origin/master is not a resolvable commit');
+    expect(offDetect.err).toContain('git fetch origin master --depth=1');
+    expect(offDetect.err).not.toContain('origin/main is not a resolvable commit');
+
+    const offQuick = runBin(repo, 'gstack-checks', ['quick'], {}, offlineMaster);
+    expect(offQuick.status).toBe(0);
+    expect(offQuick.out).toMatch(/^VERIFY skipped: no origin\/master to compare against .*\(POLICY_SOURCE_UNAVAILABLE\)\n$/);
+
+    // A local tag or branch named origin/master must never spoof refs/remotes/origin/master (offline or online).
+    expect(spawnSync('git', ['tag', 'origin/master'], { cwd: offlineMaster, env: gitEnv, timeout: 30_000 }).status).toBe(0);
+    const spoofedDefault = runBin(repo, 'gstack-checks', ['detect'], {}, offlineMaster);
+    expect(spoofedDefault.status).toBe(3);
+    expect(spoofedDefault.err).toContain('origin/master is not a resolvable commit');
+    const spoofedExplicit = runBin(repo, 'gstack-checks', ['detect', '--base', 'master'], {}, offlineMaster);
+    expect(spoofedExplicit.status).toBe(3);
+    expect(spoofedExplicit.err).toContain('origin/master is not a resolvable commit');
+    expect(spawnSync('git', ['tag', '-d', 'origin/master'], { cwd: offlineMaster, env: gitEnv, timeout: 30_000 }).status).toBe(0);
+    expect(spawnSync('git', ['branch', 'origin/master'], { cwd: offlineMaster, env: gitEnv, timeout: 30_000 }).status).toBe(0);
+    const spoofedBranchOffline = runBin(repo, 'gstack-checks', ['detect', '--base', 'master'], {}, offlineMaster);
+    expect(spoofedBranchOffline.status).toBe(3);
+    expect(spoofedBranchOffline.err).toContain('origin/master is not a resolvable commit');
+
+    // Also refuse when a spoofing tag or local branch coexists with a real refs/remotes/origin/master.
+    repo.git('tag', 'origin/master', 'HEAD');
+    try {
+      const spoofedOnlineTag = runBin(repo, 'gstack-checks', ['detect']);
+      expect(spoofedOnlineTag.status).toBe(3);
+      expect(spoofedOnlineTag.err).toContain('origin/master is ambiguous with a local tag or branch');
+    } finally {
+      repo.git('tag', '-d', 'origin/master');
+    }
+    repo.git('branch', 'origin/master', 'HEAD');
+    try {
+      const spoofedOnlineBranch = runBin(repo, 'gstack-checks', ['detect']);
+      expect(spoofedOnlineBranch.status).toBe(3);
+      expect(spoofedOnlineBranch.err).toContain('origin/master is ambiguous with a local tag or branch');
+    } finally {
+      repo.git('branch', '-D', 'origin/master');
+    }
+
+    // Negative control: offline main-only checkout still references origin/main.
+    const offlineMain = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-checks-offline-main-'));
+    dirs.push(offlineMain);
+    expect(spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: offlineMain, env: gitEnv, timeout: 30_000 }).status).toBe(0);
+    write(offlineMain, 'app.js', 'exports.x = 1;\n');
+    expect(spawnSync('git', ['add', '-A'], { cwd: offlineMain, env: gitEnv, timeout: 30_000 }).status).toBe(0);
+    expect(spawnSync('git', ['commit', '-qm', 'init'], { cwd: offlineMain, env: gitEnv, timeout: 30_000 }).status).toBe(0);
+
+    const offMainDetect = runBin(repo, 'gstack-checks', ['detect'], {}, offlineMain);
+    expect(offMainDetect.status).toBe(3);
+    expect(offMainDetect.err).toContain('origin/main is not a resolvable commit');
+  }, 60_000);
+});
