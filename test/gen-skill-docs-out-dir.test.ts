@@ -287,7 +287,7 @@ describe('gen-skill-docs --out-dir (B2 render isolation)', () => {
       for (const rel of [
         'ship/SKILL.md',
         '.agents/skills/gstack-ship/SKILL.md',
-        '.factory/skills/gstack-ship/SKILL.md',
+        '.muse/skills/gstack-ship/SKILL.md',
         'gstack/llms.txt',
         'openclaw/gstack-lite-CLAUDE.md',
       ]) {

@@ -204,7 +204,7 @@ describe('generator artifact and dry-run contract', () => {
     expect(result.exitCode).toBe(1);
     expect(result.diagnostics.filter(d => d.kind === 'error').map(d => d.host)).toEqual(['codex']);
     for (const relativePath of [
-      'ship/SKILL.md', '.factory/skills/gstack-ship/SKILL.md', '.gbrain/skills/gstack-ship/SKILL.md',
+      'ship/SKILL.md', '.muse/skills/gstack-ship/SKILL.md', '.gbrain/skills/gstack-ship/SKILL.md',
       'openclaw/gstack-plan-CLAUDE.md', 'gstack/llms.txt', 'agents-digest/gstack-AGENTS.md',
     ]) {
       expect(result.artifacts.some(a => a.relativePath === relativePath)).toBe(true);

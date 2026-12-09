@@ -43,16 +43,16 @@ const STABLE_OUTPUTS = [
 /**
  * Presence sanity for the --host all render: one canonical file per
  * representative non-Claude host. The full host-all run touches .agents/,
- * .cursor/, .factory/, .gbrain/, .hermes/, .kiro/, .openclaw/, .opencode/,
- * .slate/ — the recursive diff covers every file; this list only proves the
- * render actually fanned out across hosts.
+ * .agy/, .gbrain/, .hermes/, .muse/, .openclaw/, .gemini-cli/, and Copilot's
+ * .github/ tree — the recursive diff covers every file; this list only proves
+ * the render actually fanned out across hosts.
  */
 const STABLE_HOST_ALL_OUTPUTS = [
   'SKILL.md',
   'ship/SKILL.md',
   '.agents/skills/gstack-ship/SKILL.md',
-  '.cursor/skills/gstack-ship/SKILL.md',
-  '.factory/skills/gstack-ship/SKILL.md',
+  '.hermes/skills/gstack-ship/SKILL.md',
+  '.muse/skills/gstack-ship/SKILL.md',
   '.gbrain/skills/gstack-ship/SKILL.md',
 ];
 
@@ -172,9 +172,9 @@ describe('gen-skill-docs idempotency', () => {
 
   test('--host all idempotency: every host output is byte-stable across two runs', () => {
     // Gap A: the default test above runs Claude host only. Non-Claude hosts
-    // (Codex, Factory, Cursor, OpenClaw, GBrain, Slate, OpenCode, Hermes,
-    // Kiro) have their own output paths and could carry their own
-    // non-deterministic fields. We hit a "--host all needed for freshness
+    // (Codex, OpenClaw, Hermes, GBrain, Copilot, Antigravity, Gemini, Muse)
+    // have their own output paths and could carry their own non-deterministic
+    // fields. We hit a "--host all needed for freshness
     // check" mid-/ship; this test pins the contract across every host — the
     // recursive diff covers EVERY rendered file for EVERY host.
     assertDoubleRenderStable(['--host', 'all'], STABLE_HOST_ALL_OUTPUTS, '--host all');
